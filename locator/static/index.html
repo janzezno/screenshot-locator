@@ -784,7 +784,7 @@ async function useTemplate(candidate) {
 
 // ---------- world seed ----------
 
-const MIN_FOUND = 3, GOOD_FOUND = 4;       // the server needs 3; 4 usually give one seed
+const MIN_FOUND = 3, GOOD_FOUND = 5;       // the server needs 3; 5 of mixed types usually give one seed
 const STORE = "found-structures";          // kept in this browser between visits
 let found = [];                            // {template, chunk, rotation, mirror, certain}
 let seedNumber = 0;                        // a reply to an older search is ignored
@@ -823,7 +823,7 @@ function showFound(variants) {
   }));
   const more = GOOD_FOUND - found.length;
   $("seedStep").textContent = searching ? "Searching. This takes from a second to a few minutes."
-    : more > 0 ? `Solve screenshots of different structures in one world and add each result. ${more} more needed for a safe answer.`
+    : more > 0 ? `Solve screenshots of structures in one world, best of different types, and add each result. ${more} more needed for a safe answer.`
     : "Ready to search. More structures make the answer safer.";
   $("findSeed").textContent = searching ? "Searching…" : "Find seed";
   $("findSeed").disabled = searching || found.length < MIN_FOUND;

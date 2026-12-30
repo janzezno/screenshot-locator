@@ -51,6 +51,11 @@ def test_air_and_blocks_behind_the_camera_are_left_out():
         assert projected_faces(CAMERA, candidate(), template(block)).shape == (0, 4, 2)
 
 
+def test_flat_blocks():
+    assert block_box(Block((0, 0, 0), "white_carpet"))[1] == (1, 1 / 16, 1)
+    assert block_box(Block((0, 0, 0), "red_bed"))[1] == (1, 9 / 16, 1)
+
+
 def test_slab_boxes():
     assert block_box(Block((0, 0, 0), "oak_slab", {"type": "top"}))[0] == (0, 0.5, 0)
     assert block_box(Block((0, 0, 0), "oak_slab", {"type": "double"})) == FULL

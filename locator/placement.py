@@ -49,6 +49,8 @@ def rules_for(structure, size):
         return Rules(pivot=(size[0] // 2, size[2] // 2), can_mirror=True)
     if structure == "shipwreck":
         return Rules(pivot=(4, 15))
+    if structure == "igloo":
+        return Rules(pivot=(3, 5))
     raise ValueError(f"no placement rules for {structure!r}")
 
 

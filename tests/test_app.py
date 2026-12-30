@@ -32,6 +32,7 @@ def test_page_and_template_list(client):
         "shipwreck",
         "pillager_outpost",
         "village",
+        "igloo",
     }
     assert PORTAL in [t["id"] for t in templates]
 
@@ -43,7 +44,7 @@ def test_every_listed_template_can_be_opened(client):
         assert reply.get_json()["blocks"], template
 
 
-@pytest.mark.parametrize("name", ["igloo/top", "../../truth", "ruined_portal/nope"])
+@pytest.mark.parametrize("name", ["igloo/bottom", "../../truth", "ruined_portal/nope"])
 def test_unlisted_templates_are_not_opened(client, name):
     assert client.get(f"/api/template/{name}").status_code == 404
 
@@ -109,7 +110,9 @@ def test_every_structure_has_block_types(client):
         assert "chest" in client.get(f"/api/types/{structure}").get_json() or (
             structure == "village"
         )
-    assert client.get("/api/types/igloo").status_code == 404
+    igloo = client.get("/api/types/igloo").get_json()
+    assert "ice" in igloo and "oak_trapdoor" not in igloo
+    assert client.get("/api/types/mineshaft").status_code == 404
 
 
 def test_matching_portal_9(client, cases, match_request):
@@ -127,7 +130,7 @@ def test_matching_portal_9(client, cases, match_request):
 @pytest.mark.parametrize(
     "change, message",
     [
-        ({"structure": "igloo"}, "structure"),
+        ({"structure": "mineshaft"}, "structure"),
         ({"structure": None}, "structure"),
         ({"points": []}, "points"),
         ({"points": [3]}, "point"),

@@ -46,6 +46,10 @@ def block_box(block):
         return (0, low, 0), (1, low + _THIN, 1)
     if name.endswith(("_door", "_trapdoor", "_wall_banner")):
         return _PANELS.get(properties.get("facing"), FULL)
+    if name.endswith("_carpet"):
+        return (0, 0, 0), (1, 1 / 16, 1)
+    if name.endswith("_bed"):
+        return (0, 0, 0), (1, 9 / 16, 1)
     if name == "snow":
         return (0, 0, 0), (1, int(properties.get("layers", 1)) / 8, 1)
     if name.endswith(_POST_ENDINGS) or name in _PLANTS:

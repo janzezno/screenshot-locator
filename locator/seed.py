@@ -170,7 +170,7 @@ def variant_fits(sighting, seeds):
     if sighting.structure == "village":
         names = sighting.town_centers
         return fits & _index_in(names, template)[random.int(len(names))]
-    return fits  # an outpost has a single template
+    return fits  # outposts and igloos have a single template
 
 
 def chunk_fits(sighting, seeds):
@@ -290,7 +290,11 @@ def _check(sightings):
 
 
 def _chance_seeds(sightings):
-    """How many wrong seeds are expected to give all chunks by accident."""
+    """How many wrong seeds would give all chunks if the chunks were independent.
+
+    Those with the same grid range are not: once one fits, the others often do too, so
+    there can be far more.
+    """
     return 2**48 / math.prod(s.grid.range**2 * s.grid.one_in for s in sightings)
 
 
@@ -348,7 +352,7 @@ def find_seed(sightings, shown=5, job=None):
     if chance > MAX_CHANCE_SEEDS:
         raise ValueError("these structures allow too many seeds; add another one")
     if search_steps(sightings) > MAX_STEPS:
-        raise ValueError("this search would take too long; add a shipwreck, outpost or village")
+        raise ValueError("this search would take too long; add an igloo, outpost, shipwreck or village")
 
     seeds = structure_seeds(sightings, job)
     if not len(seeds):
@@ -365,6 +369,7 @@ def find_seed(sightings, shown=5, job=None):
         np.log((1 - VARIANT_RIGHT) / (1 - luck))[:, None],
     ).sum(axis=0)
     # Bayes: each seed against "a chunk is wrong, so the true seed is not in the list".
+    chance = max(chance, len(seeds))
     log_odds = evidence + math.log(CHUNKS_RIGHT / (1 - CHUNKS_RIGHT) / chance)
     scale = max(0.0, float(log_odds.max()))
     odds = np.exp(log_odds - scale)
@@ -377,5 +382,8 @@ def find_seed(sightings, shown=5, job=None):
     ]
     doubts = []
     if candidates[0].probability < MIN_PROBABILITY:
-        doubts.append("the structures don't single out one seed yet; add another one")
+        doubts.append(
+            "the structures don't single out one seed yet; add another one, "
+            "best of a type that is not in the list"
+        )
     return SeedSearch(candidates, len(seeds), doubts)

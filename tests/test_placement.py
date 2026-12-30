@@ -39,9 +39,17 @@ def test_orientation_counts():
     assert len(orientations(rules_for("pillager_outpost", (15, 21, 15)))) == 8
 
 
+def test_igloo_turns_around_its_middle():
+    # From the 26.2 game code: the template starts at the chunk corner and turns
+    # around block (3, 5). Turned by 180 degrees, block (0, 0) lands at (6, 10).
+    rules = rules_for("igloo", (7, 5, 8))
+    turned = [tuple(int(v) for v in o.apply((0, 0, 0))) for o in orientations(rules)]
+    assert turned == [(0, 0, 0), (8, 0, 2), (6, 0, 10), (-2, 0, 8)]
+
+
 def test_unknown_structure_is_rejected():
     with pytest.raises(ValueError):
-        rules_for("igloo", (1, 1, 1))
+        rules_for("mineshaft", (1, 1, 1))
 
 
 def test_spacing_check_with_negative_chunks():

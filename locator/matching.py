@@ -63,6 +63,8 @@ def block_type(structure, name):
             return "stone"
         if name in ("netherrack", "magma_block", "lava"):
             return "netherrack, magma or lava"
+    if structure == "igloo" and name.endswith("_trapdoor"):
+        return None  # under the carpet, and only there if the igloo has a basement
     if structure == "shipwreck":  # each ship picks its own woods
         return _WOODS.sub("", name)
     return name.removeprefix("mossy_")

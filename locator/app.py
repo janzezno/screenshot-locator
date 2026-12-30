@@ -42,6 +42,7 @@ STRUCTURES = {
     "shipwreck": ("shipwrecks", "*.nbt"),
     "pillager_outpost": ("pillager_outposts", "watchtower*.nbt"),
     "village": ("villages", "**/town_centers/*.nbt"),
+    "igloo": ("igloos", "top.nbt"),  # the basement is out of sight
 }
 MAX_RADIUS = 32  # chunks; memory and time grow with the square of this
 MAX_POINTS = 100

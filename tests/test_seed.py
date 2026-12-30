@@ -26,6 +26,7 @@ SETS = {
     "shipwreck": "shipwrecks",
     "village": "villages",
     "pillager_outpost": "pillager_outposts",
+    "igloo": "igloos",
 }
 WORLD = 1234567890123  # invented
 
@@ -43,6 +44,8 @@ def plant(root):
         if structure == "village":
             centers = tuple(load_town_centers(root / "data/template_pool/village/plains/town_centers.json"))
             names = sorted(set(centers))
+        elif structure == "igloo":
+            names = ["top"]
         elif structure != "pillager_outpost":
             names = [t.split("/")[-1] for t, s in list_templates(root / "data").items() if s == structure]
         for name in names:
@@ -79,6 +82,23 @@ def test_planted_seed_is_found(planted):
     assert not search.doubts
     assert search.candidates[0].structure_seed == WORLD
     assert all(search.candidates[0].variants)
+
+
+def test_igloos_find_the_seed(plant):
+    mixed = [plant("igloo", (0, 0)), plant("igloo", (1, -2))]
+    mixed += [plant(s, (0, 1)) for s in ("ruined_portal", "shipwreck", "village")]
+    search = find_seed(mixed)
+    assert not search.doubts
+    assert search.candidates[0].structure_seed == WORLD
+
+
+def test_igloos_alone_are_not_certain(plant):
+    # They share one grid range, so thousands of seeds fit all six chunks.
+    regions = ((0, 0), (1, -2), (-3, 1), (2, 2), (-1, -1), (3, 0))
+    search = find_seed([plant("igloo", region) for region in regions])
+    assert search.total > 100
+    assert search.doubts
+    assert WORLD in [c.structure_seed for c in search.candidates]
 
 
 def test_progress_reaches_100(planted):
