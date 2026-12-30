@@ -35,6 +35,7 @@ def test_shift_is_applied_before_rotating():
 
 def test_orientation_counts():
     assert len(orientations(rules_for("village", (9, 7, 9)))) == 4
+    assert len(orientations(rules_for("abandoned_camp", (8, 8, 8)))) == 4
     assert len(orientations(rules_for("ruined_portal", (9, 7, 9)))) == 8
     assert len(orientations(rules_for("pillager_outpost", (15, 21, 15)))) == 8
 

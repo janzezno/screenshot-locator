@@ -47,6 +47,7 @@ def test_page_and_template_list(client):
         "desert_pyramid",
         "jungle_temple",
         "swamp_hut",
+        "abandoned_camp",
     }
     assert PORTAL in [t["id"] for t in templates]
 
@@ -221,6 +222,16 @@ def test_every_structure_has_block_types(client):
     assert client.get("/api/types/jungle_temple").get_json() == ["cobblestone", "cobblestone_stairs"]
     assert "cauldron" in client.get("/api/types/swamp_hut").get_json()
     assert client.get("/api/types/mineshaft").status_code == 404
+
+
+@pytest.mark.needs_data
+def test_camps_are_grouped_by_biome(client):
+    groups = [t["group"] for t in client.get("/api/templates").get_json()]
+    assert groups.count("abandoned_camp/taiga") == 10
+    taiga = client.get("/api/types/abandoned_camp/taiga").get_json()
+    assert "straw_bed" in taiga and "spruce_fence" in taiga
+    assert "grass_block" not in taiga and "cherry_fence" not in taiga
+    assert client.get("/api/types/abandoned_camp").status_code == 404
 
 
 def test_matching_portal_9(client, cases, match_request):

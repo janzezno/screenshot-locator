@@ -7,12 +7,17 @@ HIDDEN = {"air", "cave_air", "structure_void", "structure_block"}
 
 FULL = ((0, 0, 0), (1, 1, 1))
 _POST = ((0.35, 0, 0.35), (0.65, 1, 0.65))
-_POST_ENDINGS = ("_fence", "_wall", "iron_bars", "lantern", "torch")
+_POST_ENDINGS = ("_fence", "_wall", "iron_bars", "lantern", "torch", "_tulip", "_sapling")
 _PLANTS = ("dandelion", "short_grass", "tall_grass", "potted_cactus", "potted_dead_bush",
-           "potted_red_mushroom")  # fmt: skip
+           "potted_red_mushroom", "fern", "large_fern", "bush", "short_dry_grass", "tall_dry_grass",
+           "sweet_berry_bush", "firefly_bush", "rose_bush", "dead_bush", "peony", "lilac", "poppy",
+           "blue_orchid", "allium", "azure_bluet", "oxeye_daisy", "cornflower", "lily_of_the_valley",
+           "closed_eyeblossom", "brown_mushroom", "red_mushroom", "seagrass", "sugar_cane",
+           "cactus_flower")  # fmt: skip
 _THIN = 0.19
 # The box of these is only roughly their shape, so its corners are not on the block.
-_ROUGH = {"bell", "cauldron", "chest", "dirt_path", "jigsaw", "lava", "vine", "water"}
+_ROUGH = {"bell", "cauldron", "chest", "dirt_path", "jigsaw", "lava", "vine", "water",
+          "cobweb", "cocoa", "oxidized_copper_golem_statue", "water_cauldron"}  # fmt: skip
 _ROUGH_ENDINGS = ("_door", "_wall_banner", "_bed")
 MIDDLE = (0.5, 0.5, 0.5)
 # A door or open trapdoor sits on the side opposite to where it faces.
@@ -51,8 +56,12 @@ def block_box(block):
         return (0, low, 0), (1, low + _THIN, 1)
     if name.endswith(("_door", "_trapdoor", "_wall_banner")):
         return _PANELS.get(properties.get("facing"), FULL)
+    if name in ("pink_petals", "wildflowers", "lily_pad"):
+        return (0, 0, 0), (1, 1 / 16, 1)
     if name.endswith("_carpet"):
         return (0, 0, 0), (1, 1 / 16, 1)
+    if name == "straw_bed":
+        return (0, 0, 0), (1, 4 / 16, 1)
     if name.endswith("_bed"):
         return (0, 0, 0), (1, 9 / 16, 1)
     if name == "snow":

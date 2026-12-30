@@ -64,6 +64,7 @@ body:
         - Desert pyramid
         - Jungle temple
         - Swamp hut
+        - Abandoned camp
   - type: input
     id: fov
     attributes:

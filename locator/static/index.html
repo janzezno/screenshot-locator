@@ -718,7 +718,7 @@ const COLOURS = [
   ["crying_obsidian", 275, 65, 42], ["obsidian", 265, 35, 20], ["gold", 48, 95, 55],
   ["netherrack", 0, 50, 32], ["magma", 18, 85, 42], ["lava", 22, 95, 52], ["water", 215, 75, 52],
   ["chest", 33, 75, 42], ["bell", 46, 85, 60], ["jigsaw", 300, 25, 50],
-  ["hay", 50, 75, 45], ["yellow", 46, 80, 55], ["white", 0, 0, 90], ["snow", 200, 30, 93], ["ice", 210, 70, 75],
+  ["hay", 50, 75, 45], ["straw", 48, 60, 58], ["yellow", 46, 80, 55], ["white", 0, 0, 90], ["snow", 200, 30, 93], ["ice", 210, 70, 75],
   ["leaves", 110, 45, 30], ["grass", 100, 45, 40], ["vine", 110, 50, 30], ["cactus", 110, 50, 35],
   ["dandelion", 55, 90, 55], ["torch", 40, 95, 60], ["lantern", 35, 80, 55], ["banner", 25, 40, 45],
   ["terracotta", 22, 55, 42], ["sand", 48, 45, 72], ["path", 40, 40, 45], ["dirt", 28, 35, 35],
@@ -728,7 +728,7 @@ const COLOURS = [
 const colourOf = name => COLOURS.find(c => name.includes(c[0])) ?? ["", 200, 10, 55];
 const sentence = text => text[0].toUpperCase() + text.slice(1) + ".";
 const label = name => name.replaceAll("_", " ");
-const templateLabel = id => label(id.split("/").slice(1).filter(p => p !== "town_centers").join(", "));
+const templateLabel = id => label(id.split("/").slice(1).filter(p => p !== "town_centers" && p !== "tent").join(", "));
 // A spot is a position in the block's box: 0 is the low side, 1 the high side.
 const MIDDLE = [0.5, 0.5, 0.5];
 const spotKind = spot => ["corner", "edge", "face", "middle"][spot.filter(v => v === 0.5).length];
@@ -1473,9 +1473,10 @@ function showFound(variants) {
     return item;
   }));
   const more = GOOD_FOUND - found.length;
-  // The other types share one grid size, so they are not independent clues.
+  // The other types share one grid size, so they are not independent clues. An abandoned camp
+  // does not, but only worlds from 26.3 on have it.
   const missing = ["ruined_portal", "shipwreck", "village"].filter(s => !found.some(f => f.template.startsWith(`${s}/`)));
-  const next = missing.length ? ` Most useful next: a ${missing.map(label).join(" or a ")}. The other types tell less together, because they share a grid size.` : "";
+  const next = missing.length ? ` Most useful next: a ${missing.map(label).join(" or a ")}${found.some(f => f.template.startsWith("abandoned_camp/")) ? "" : ", or an abandoned camp in worlds from 26.3 on"}. The other types tell less together, because they share a grid size.` : "";
   $("seedStep").textContent = searching ? searching.step
     : more > 0 ? `Solve screenshots of structures in one world and add each result. ${more} more needed for a safe answer.${next}`
     : `Ready to search. More structures make the answer safer.${next}`;
@@ -1584,11 +1585,11 @@ function showSeed({ candidates, certain, doubts, total }) {
 showFound();
 
 async function start() {
-  const groups = Map.groupBy(await api("/api/templates"), t => t.structure);
-  for (const [structure, templates] of groups) {
+  const groups = Map.groupBy(await api("/api/templates"), t => t.group);
+  for (const [id, templates] of groups) {
     const group = add($("template"), "optgroup");
-    group.label = label(structure);
-    add(group, "option", `${label(structure)}, template unknown`).value = UNKNOWN + structure;
+    group.label = label(id).replace("/", ", ");  // abandoned camps have a group for each biome
+    add(group, "option", `${group.label}, template unknown`).value = UNKNOWN + id;
     for (const t of templates) add(group, "option", templateLabel(t.id)).value = t.id;
   }
   await loadTemplate();

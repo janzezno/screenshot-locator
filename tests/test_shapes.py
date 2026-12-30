@@ -62,6 +62,7 @@ def test_air_and_blocks_behind_the_camera_are_left_out():
 def test_flat_blocks():
     assert block_box(Block((0, 0, 0), "white_carpet"))[1] == (1, 1 / 16, 1)
     assert block_box(Block((0, 0, 0), "red_bed"))[1] == (1, 9 / 16, 1)
+    assert block_box(Block((0, 0, 0), "straw_bed"))[1] == (1, 4 / 16, 1)
 
 
 def test_slab_boxes():

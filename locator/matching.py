@@ -37,6 +37,11 @@ MAX_PLACEMENTS = 5_000_000  # a few seconds of work
 
 _WOODS = re.compile(r"^(stripped_)?(dark_oak|pale_oak|oak|spruce|birch|jungle|acacia)_")
 
+_GROUND_COVER = {
+    "dirt", "grass_block", "podzol", "short_grass", "tall_grass", "short_dry_grass",
+    "tall_dry_grass", "fern", "large_fern", "bush",
+}  # fmt: skip
+
 
 class TooVague(ValueError):
     """The clicks allow too many placements to check them all."""
@@ -67,6 +72,8 @@ def block_type(structure, name):
         return None  # under the carpet, and only there if the igloo has a basement
     if structure == "desert_pyramid" and name == "sand":
         return None  # in the floor inside, and too easy to mix up with the desert
+    if structure == "abandoned_camp" and name in _GROUND_COVER:
+        return None  # looks like the ground around the camp, and can change with time
     if structure == "shipwreck":  # each ship picks its own woods
         return _WOODS.sub("", name)
     return name.removeprefix("mossy_")

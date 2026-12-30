@@ -51,7 +51,7 @@ class Rules:
 
 def rules_for(structure, size):
     """Placement rules by structure name, for a template of the given size."""
-    if structure == "village":
+    if structure in ("village", "abandoned_camp"):
         return Rules()
     if structure == "pillager_outpost":
         # The watchtower joins the base plate at one of two entrance jigsaws.

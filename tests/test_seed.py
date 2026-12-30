@@ -22,7 +22,7 @@ from locator.seed import (
     chunk_fits,
     find_seed,
     load_grid,
-    load_town_centers,
+    load_start_pool,
     search_steps,
     structure_seeds,
     suspect_structure,
@@ -42,7 +42,9 @@ SETS = {
     "desert_pyramid": ("desert_pyramids", 32, 8, ["desert_pyramid"]),
     "jungle_temple": ("jungle_temples", 32, 8, ["jungle_temple"]),
     "swamp_hut": ("swamp_huts", 32, 8, ["swamp_hut"]),
+    "abandoned_camp": ("abandoned_camp", 37, 8, []),
 }
+TENTS = [f"tent_forest_{i}" for i in range(1, 11)]
 WORLD = 1234567890123  # invented
 
 
@@ -70,6 +72,17 @@ def data(tmp_path):
         for name, weight in (("well", 50), ("square", 50), ("tree", 100), ("ruin", 4))
     ]
     (pool / "town_centers.json").write_text(json.dumps({"elements": elements}))
+    pool = tmp_path / "template_pool/abandoned_camp/tent"
+    tents = tmp_path / "structure/abandoned_camp/tent/forest"
+    pool.mkdir(parents=True)
+    tents.mkdir(parents=True)
+    elements = [
+        {"weight": 1, "element": {"location": f"minecraft:abandoned_camp/tent/forest/{name}"}}
+        for name in TENTS
+    ]
+    (pool / "forest.json").write_text(json.dumps({"elements": elements}))
+    for name in TENTS:
+        (tents / f"{name}.nbt").touch()
     return tmp_path
 
 
@@ -84,8 +97,11 @@ def plant(data):
         centers = ()
         names = ["watchtower"]
         if structure == "village":
-            centers = tuple(load_town_centers(data / "template_pool/village/plains/town_centers.json"))
+            centers = tuple(load_start_pool(data / "template_pool/village/plains/town_centers.json"))
             names = sorted(set(centers))
+        elif structure == "abandoned_camp":
+            centers = tuple(load_start_pool(data / "template_pool/abandoned_camp/tent/forest.json"))
+            names = TENTS
         elif structure == "igloo":
             names = ["top"]
         elif structure in BUILT_IN_CODE:
@@ -134,6 +150,17 @@ def test_igloos_find_the_seed(plant):
     search = find_seed(mixed)
     assert not search.doubts
     assert search.candidates[0].structure_seed == WORLD
+
+
+def test_page_finds_the_seed_with_camps(plant, data):
+    kinds = ("abandoned_camp", "abandoned_camp", "ruined_portal", "shipwreck", "shipwreck")
+    listed = [as_request(plant(s, (i, 1 - i))) for i, s in enumerate(kinds)]
+    for item in listed[:2]:
+        item["template"] = f"abandoned_camp/tent/forest/{item['template'].split('/')[-1]}"
+    reply = create_app(data).test_client().post("/api/seed", json={"structures": listed}).get_json()
+    assert reply["certain"], reply
+    assert reply["candidates"][0]["structure_seed"] == str(WORLD)
+    assert all(reply["candidates"][0]["variants"])
 
 
 @pytest.mark.parametrize("structure", BUILT_IN_CODE)

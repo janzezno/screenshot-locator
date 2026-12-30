@@ -157,6 +157,28 @@ def test_types_group_what_the_game_swaps():
     assert block_type("shipwreck", "dark_oak_planks") == "planks"
     assert block_type("pillager_outpost", "dark_oak_planks") == "dark_oak_planks"
     assert block_type("village", "jigsaw") is None
+    assert block_type("abandoned_camp", "grass_block") is None
+    assert block_type("abandoned_camp", "dirt_path") == "dirt_path"
+
+
+@pytest.mark.needs_data
+def test_made_up_view_of_a_tent():
+    tents = {k: v for k, v in templates_of("abandoned_camp").items() if "/taiga/" in k}
+    name = "abandoned_camp/tent/taiga/tent_taiga_10"
+    rules, kinds = tents[name]
+    placed = Orientation(3, False, (0, 0), (0, 0, 0))  # the chunk is one the game may use
+    clicks = [("barrel", 0), ("barrel", 1), ("straw_bed", 0), ("straw_bed", 1)]
+    clicks += [("spruce_fence", 0), ("spruce_fence", -1), ("white_wool_stairs", 0), ("white_wool_stairs", -1)]
+    blocks = np.array([kinds[kind][i] for kind, i in clicks])
+    camera = Camera((12.5, 67.0, 10.5), 125, 12)
+    pixels = camera.project(placed.apply(blocks) + [0, 64, 0] + 0.5, fov_to_focal(90, 1080))
+    assert np.isfinite(pixels).all()
+    spread = load_spread(DATA / "structure_set/abandoned_camp.json")
+    result = match(camera, [kind for kind, _ in clicks], pixels, tents, spread)
+    assert not result.doubts
+    assert result.matches[0].candidate.chunk == (0, 0)
+    assert result.matches[0].candidate.orientation.rotation == 3
+    assert result.templates == [name]
 
 
 NEW_VIEWS = ["giant_portal", "sea_portal", "desert_village", "sideways_ship", "desert_pyramid"]

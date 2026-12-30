@@ -10,7 +10,7 @@ You click a few blocks of the structure in the screenshot and say which blocks t
 
 It runs as a web page on your own computer, on Windows, macOS and Linux. Screenshots are not uploaded anywhere.
 
-**Supported structures:** ruined portals, shipwrecks, villages (the town centre), pillager outposts, igloos, desert pyramids, jungle temples and swamp huts.
+**Supported structures:** ruined portals, shipwrecks, villages (the town centre), pillager outposts, igloos, desert pyramids, jungle temples, swamp huts and abandoned camps (the tent).
 
 ## Setup
 
@@ -138,7 +138,7 @@ $env:MINECRAFT_DIR = "D:\Games\PrismLauncher"
 
 1. Load a screenshot. Position and facing are read from the F3 text; type them in if that fails. If the screenshot was cropped, the page also looks for the crosshair and the full height, and says what it found.
 2. Enter the FOV from the game settings, and tick underwater, flying or sprinting if they apply. If you don't know the FOV, leave it empty.
-3. Choose the structure and its template. If you don't know the template, choose "template unknown".
+3. Choose the structure and its template. If you don't know the template, choose "template unknown". Abandoned camps are listed by biome; near a border, try the neighbouring biome too.
 4. Click a block in the screenshot, then the same block in the 3D view. With an unknown template, pick the block's type instead. You need at least 4 blocks, or 6 for a certain answer with an unknown template.
 
    Scroll or press **+** to zoom into the screenshot; that makes the clicks more exact. **Undo** or Ctrl+Z takes back the last step.
@@ -160,7 +160,7 @@ To continue later, press **Save clicks**. It downloads a small file with your cl
 
 After solving, add the structure to the seed search. This part needs a [C compiler](#c-compiler-for-the-seed-search).
 
-The search needs at least 3 structures from one world. Five usually give one answer if a ruined portal, a shipwreck and a village are among them. The other types share a grid size, so together they tell less.
+The search needs at least 3 structures from one world. Five usually give one answer if a ruined portal, a shipwreck and a village are among them. An abandoned camp helps as much as those, but only worlds generated in 26.3 or newer have them. The other types share a grid size, so together they tell less.
 
 If no seed is certain, the tool checks whether one structure is wrong, for example solved a chunk off or from another world, and names the one to look at first. That usually needs at least six structures.
 
@@ -170,6 +170,7 @@ If no seed is certain, the tool checks whether one structure is wrong, for examp
 - Tested most with screenshots from Java 26.2. See the table below for other versions.
 - By default it searches 16 chunks around the player, and 32 at most.
 - "Certain" is about the chunk. The rotation can be wrong for buildings that look alike from several sides.
+- Abandoned camps need `data/` from 26.3 or newer. If they are missing from the list, install a newer version and run `get_data.py` again. They were compared with six camps in saved worlds, but not yet tested on a real screenshot.
 - Pillager outposts have only been tested on one real screenshot, which was not certain.
 
 Please don't use this to find players on a live stream, or on servers whose rules forbid it.
@@ -180,8 +181,8 @@ The version of your screenshot can differ from the one that filled `data/`. This
 
 | Version | Real screenshots | Structure files and placement rules | Game code |
 |---|---|---|---|
-| 26.4.1 | F3 text only, in one screenshot | same as 26.2 | not checked |
-| 26.3 | yes | same as 26.2 | same as 26.2 |
+| 26.4.1 | F3 text only, in one screenshot | same as 26.2, plus abandoned camps | not checked |
+| 26.3 | yes | same as 26.2, plus abandoned camps | same as 26.2 |
 | 26.2 | yes | yes | yes |
 | 26.1.2 | not yet | same as 26.2 | same as 26.2 |
 | 1.21.11 | yes | same as 26.2 | only through screenshots |

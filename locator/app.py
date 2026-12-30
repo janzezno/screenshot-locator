@@ -28,7 +28,7 @@ from .seed import (
     Sighting,
     find_seed,
     load_grid,
-    load_town_centers,
+    load_start_pool,
     suspect_structure,
     typed_seed,
     world_seeds,
@@ -56,6 +56,7 @@ STRUCTURES = {
     "desert_pyramid": ("desert_pyramids", "*.nbt"),  # this and the next two: made by tools/get_data.py
     "jungle_temple": ("jungle_temples", "*.nbt"),
     "swamp_hut": ("swamp_huts", "*.nbt"),
+    "abandoned_camp": ("abandoned_camp", "tent/*/*.nbt"),  # from 26.3 on; the tent comes first
 }
 MAX_RADIUS = 32  # chunks; memory and time grow with the square of this
 MAX_POINTS = 100
@@ -76,6 +77,14 @@ def list_templates(data):
         for structure, (_, pattern) in STRUCTURES.items()
         for path in sorted((root / structure).glob(pattern))
     }
+
+
+def group_of(name, structure):
+    """The templates that "template unknown" compares with this one.
+
+    There are 180 tents, but only ten per biome, and F3 shows the biome.
+    """
+    return f"{structure}/{name.split('/')[2]}" if structure == "abandoned_camp" else structure
 
 
 def _numbers(data, key, count):
@@ -182,11 +191,12 @@ def _read_sightings(body, templates, data):
         if not isinstance(item.get("mirror"), bool):
             raise ValueError("mirror must be true or false")
         structure = templates[name]
-        town_centers = ()
-        if structure == "village":
-            kind = name.split("/")[1]
-            pool = data / "template_pool" / "village" / kind / "town_centers.json"
-            town_centers = tuple(load_town_centers(pool))
+        start_pool = ()
+        if structure in ("village", "abandoned_camp"):
+            pools = data / "template_pool" / structure
+            kind = name.split("/")
+            path = f"{kind[1]}/town_centers.json" if structure == "village" else f"tent/{kind[2]}.json"
+            start_pool = tuple(load_start_pool(pools / path))
         sightings.append(
             Sighting(
                 structure,
@@ -195,7 +205,7 @@ def _read_sightings(body, templates, data):
                 int(item["rotation"]) // 90,
                 item["mirror"],
                 load_grid(data / "structure_set" / f"{STRUCTURES[structure][0]}.json"),
-                town_centers,
+                start_pool,
             )
         )
     return sightings
@@ -257,6 +267,8 @@ def create_app(data=DATA):
     app.config["TRUSTED_HOSTS"] = ["127.0.0.1", "localhost"]
     app.json.sort_keys = False
     templates = list_templates(data)
+    groups = {name: group_of(name, structure) for name, structure in templates.items()}
+    group_structures = {groups[name]: structure for name, structure in templates.items()}
     seed_search = Lock()  # one search uses nearly all processor cores
     seed_job = Job()  # the running search, or the last one
 
@@ -268,19 +280,20 @@ def create_app(data=DATA):
         return load_spread(data / "structure_set" / f"{STRUCTURES[structure][0]}.json")
 
     @cache
-    def typed_templates(structure):
+    def typed_templates(group):
         """Template name to its rules and blocks by type, for matching."""
-        opened = {n: open_template(n) for n, s in templates.items() if s == structure}
+        structure = group_structures[group]
+        opened = {n: open_template(n) for n, g in groups.items() if g == group}
         return {
             name: (rules_for(structure, t.size), blocks_by_type(structure, t))
             for name, t in opened.items()
         }
 
-    def types_of(structure):
-        return sorted({t for _, kinds in typed_templates(structure).values() for t in kinds})
+    def types_of(group):
+        return sorted({t for _, kinds in typed_templates(group).values() for t in kinds})
 
     def doubts_without_template(
-        structure, template, blocks, spots, pixels, chunk, **options
+        name, template, blocks, spots, pixels, chunk, **options
     ):
         """Doubts that remain about `chunk` when all templates are compared.
 
@@ -288,6 +301,7 @@ def create_app(data=DATA):
         doesn't rule out the others. The matcher only knows the middles of blocks, so
         clicks on corners and faces can't help here.
         """
+        structure = templates[name]
         clicks = {}  # the matcher needs a different block for each click
         for block, spot, pixel in zip(blocks, spots, pixels):
             kind = block_type(structure, template.blocks[block].name)
@@ -300,7 +314,7 @@ def create_app(data=DATA):
             matching = match(
                 types=types,
                 pixels=pixels,
-                templates=typed_templates(structure),
+                templates=typed_templates(groups[name]),
                 spread=open_spread(structure),
                 **options,
             )
@@ -322,7 +336,9 @@ def create_app(data=DATA):
 
     @app.get("/api/templates")
     def template_list():
-        return jsonify([{"id": i, "structure": s} for i, s in templates.items()])
+        return jsonify(
+            [{"id": i, "structure": s, "group": groups[i]} for i, s in templates.items()]
+        )
 
     @app.get("/api/template/<path:name>")
     def template_blocks(name):
@@ -421,25 +437,25 @@ def create_app(data=DATA):
             doubts += [
                 f"with all templates compared: {doubt}"
                 for doubt in doubts_without_template(
-                    structure, template, blocks, spots, pixels, solution.best.chunk, **view
+                    name, template, blocks, spots, pixels, solution.best.chunk, **view
                 )
                 if doubt not in solution.doubts
             ]
         return solution.candidates, doubts
 
     def read_typed(body):
-        """Structure, block types and pixels."""
-        structure = body.get("structure")
-        if not isinstance(structure, str) or structure not in STRUCTURES:
+        """Template group (see `group_of`), block types and pixels."""
+        group = body.get("structure")
+        if not isinstance(group, str) or group not in group_structures:
             raise ValueError("choose a structure")
-        return structure, *_read_typed_points(body, types_of(structure))
+        return group, *_read_typed_points(body, types_of(group))
 
-    def match_typed(structure, types, pixels, view):
+    def match_typed(group, types, pixels, view):
         return match(
             types=types,
             pixels=pixels,
-            templates=typed_templates(structure),
-            spread=open_spread(structure),
+            templates=typed_templates(group),
+            spread=open_spread(group_structures[group]),
             **view,
         )
 
@@ -461,19 +477,19 @@ def create_app(data=DATA):
             ],
         )
 
-    @app.get("/api/types/<structure>")
-    def type_list(structure):
-        if structure not in STRUCTURES:
+    @app.get("/api/types/<path:group>")
+    def type_list(group):
+        if group not in group_structures:
             abort(404)
-        return jsonify(types_of(structure))
+        return jsonify(types_of(group))
 
     @app.post("/api/match")
     def match_points():
         body = _json_object()
-        structure, types, pixels = read_typed(body)
+        group, types, pixels = read_typed(body)
         view = read_view(body)
         camera, frame_height = view["camera"], view["frame_height"]
-        matching = match_typed(structure, types, pixels, view)
+        matching = match_typed(group, types, pixels, view)
         candidates = []
         for found in matching.matches[:SHOWN_CANDIDATES]:
             template = open_template(found.template)
@@ -500,13 +516,13 @@ def create_app(data=DATA):
         body = _json_object()
         view = read_view(body)
         if "structure" in body:
-            structure, types, pixels = read_typed(body)
+            group, types, pixels = read_typed(body)
             needed = MIN_CLICKS
 
             def judge(kept):
                 some_types, some_pixels = [types[i] for i in kept], [pixels[i] for i in kept]
                 try:
-                    matching = match_typed(structure, some_types, some_pixels, view)
+                    matching = match_typed(group, some_types, some_pixels, view)
                 except TooVague:
                     return math.inf, False
                 found = [m.candidate for m in matching.matches]

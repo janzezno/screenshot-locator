@@ -31,7 +31,7 @@ REGION_X, REGION_Z = 341873128712, 132897987541
 
 MIN_STRUCTURES = 3
 MAX_STRUCTURES = 40
-MAX_CHANCE_SEEDS = 3e6  # memory; three portals or villages stay below this
+MAX_CHANCE_SEEDS = 3e6  # memory; three portals, villages or camps stay below this
 MAX_STEPS = 5e12  # about 5 minutes on 10 threads
 MIN_PROBABILITY = 0.99
 MIN_SUSPICION = 0.9  # lower, because it only names a structure to check
@@ -75,8 +75,8 @@ def load_grid(path):
     return Grid(spacing, spacing - placement["separation"], placement["salt"], one_in)
 
 
-def load_town_centers(path):
-    """Names of a village's town centres, each as often as its weight."""
+def load_start_pool(path):
+    """Names of the pieces a village or camp can start with, each as often as its weight."""
     elements = json.loads(Path(path).read_text())["elements"]
     return [
         e["element"]["location"].rsplit("/", 1)[-1] for e in elements for _ in range(e["weight"])
@@ -93,7 +93,7 @@ class Sighting:
     rotation: int  # clockwise quarter turns
     mirror: bool
     grid: Grid
-    town_centers: tuple[str, ...] = ()  # only for villages
+    start_pool: tuple[str, ...] = ()  # only for villages and abandoned camps
 
 
 class Random:
@@ -178,8 +178,8 @@ def variant_fits(sighting, seeds):
         random.state = state
         beached = _index_in(BEACHED_SHIPS, template)[random.int(len(BEACHED_SHIPS))]
         return fits & (ocean | beached)
-    if sighting.structure == "village":
-        names = sighting.town_centers
+    if sighting.structure in ("village", "abandoned_camp"):
+        names = sighting.start_pool
         return fits & _index_in(names, template)[random.int(len(names))]
     return fits  # outposts and igloos have a single template
 
