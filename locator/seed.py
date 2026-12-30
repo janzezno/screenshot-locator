@@ -34,6 +34,7 @@ MAX_STRUCTURES = 40
 MAX_CHANCE_SEEDS = 3e6  # memory; three portals or villages stay below this
 MAX_STEPS = 5e12  # about 5 minutes on 10 threads
 MIN_PROBABILITY = 0.99
+MIN_SUSPICION = 0.9  # lower, because it only names a structure to check
 PARTS_PER_PROCESS = 4  # so that a slow core leaves its work to the others
 # Guesses, on the careful side: how often all chunks are right, and how often the
 # template and rotation read from a screenshot are right.
@@ -250,9 +251,14 @@ class Job:
     def __init__(self):
         self.percent = 0  # never goes down
         self.cancelled = False
-        self._parts = []  # percentage of each part of the work
+        self._stage = (0, 1)  # where the running search starts in the work, and its share
+        self._parts = []  # percentage of each part of the running search
         self._runs = []
         self._lock = Lock()  # so that a cancel can't slip in while a process starts
+
+    def stage(self, start, share):
+        """For work of several searches: which fraction of it the next one is."""
+        self._stage = (start, share)
 
     def split(self, parts):
         self._parts = [0] * parts
@@ -260,7 +266,9 @@ class Job:
     def report(self, part, percent):
         with self._lock:
             self._parts[part] = percent
-            self.percent = sum(self._parts) // len(self._parts)
+            start, share = self._stage
+            done = 100 * start + share * sum(self._parts) / len(self._parts)
+            self.percent = max(self.percent, int(done + 1e-6))
 
     def start(self, command, output):
         with self._lock:
@@ -380,6 +388,24 @@ def structure_seeds(sightings, job=None):
     return seeds
 
 
+def _luck(sightings):
+    """How often a wrong seed agrees with each template and rotation.
+
+    Measured on seeds that have nothing to do with them.
+    """
+    others = np.random.default_rng(0).integers(0, 1 << 48, SAMPLES, dtype=np.uint64)
+    return np.array([max(1, variant_fits(s, others).sum()) / SAMPLES for s in sightings])
+
+
+def _evidence(fits, luck):
+    """What the templates and rotations say for each seed, as a logarithm of odds."""
+    return np.where(
+        fits,
+        np.log(VARIANT_RIGHT / luck)[:, None],
+        np.log((1 - VARIANT_RIGHT) / (1 - luck))[:, None],
+    ).sum(axis=0)
+
+
 def find_seed(sightings, shown=5, job=None):
     _check(sightings)
     chance = _chance_seeds(sightings)
@@ -394,14 +420,7 @@ def find_seed(sightings, shown=5, job=None):
         return SeedSearch([], 0, [doubt])
 
     fits = np.array([variant_fits(s, seeds) for s in sightings])
-    # How often a wrong seed agrees, measured on seeds that have nothing to do with it.
-    others = np.random.default_rng(0).integers(0, 1 << 48, SAMPLES, dtype=np.uint64)
-    luck = np.array([max(1, variant_fits(s, others).sum()) / SAMPLES for s in sightings])
-    evidence = np.where(
-        fits,
-        np.log(VARIANT_RIGHT / luck)[:, None],
-        np.log((1 - VARIANT_RIGHT) / (1 - luck))[:, None],
-    ).sum(axis=0)
+    evidence = _evidence(fits, _luck(sightings))
     # Bayes: each seed against "a chunk is wrong, so the true seed is not in the list".
     chance = max(chance, len(seeds))
     log_odds = evidence + math.log(CHUNKS_RIGHT / (1 - CHUNKS_RIGHT) / chance)
@@ -421,3 +440,48 @@ def find_seed(sightings, shown=5, job=None):
             "best of a type that is not in the list"
         )
     return SeedSearch(candidates, len(seeds), doubts)
+
+
+def suspect_structure(sightings, job=None):
+    """Index of the structure that is probably wrong, for a list without a certain seed."""
+    blame = blames(sightings, job)
+    suspect = max(blame, key=blame.get, default=None)
+    return suspect if suspect is not None and blame[suspect] >= MIN_SUSPICION else None
+
+
+def blames(sightings, job=None):
+    """How probable it is that only this one is wrong, for each structure worth a search.
+
+    Leaves out each structure in turn. It is probably wrong if a seed then
+    explains all the others, templates and rotations included.
+    """
+    _check(sightings)
+    job = job or Job()
+    luck = _luck(sightings)
+    searches = []  # what is left out, the rest, and the odds of a seed before its evidence
+    for i in range(len(sightings)):
+        rest = sightings[:i] + sightings[i + 1 :]
+        if len(rest) < MIN_STRUCTURES or _chance_seeds(rest) > MAX_CHANCE_SEEDS:
+            continue
+        # Before looking, "only this one is wrong" is one of many explanations.
+        prior = -math.log(len(sightings) * max(1, _chance_seeds(rest)))
+        best = prior + np.log(VARIANT_RIGHT / np.delete(luck, i)).sum()
+        if best > math.log(MIN_SUSPICION / (1 - MIN_SUSPICION)):  # else never clear
+            searches.append((i, rest, prior))
+    steps = [search_steps(rest) for _, rest, _ in searches]
+    if sum(steps) > MAX_STEPS:
+        return {}
+
+    blame = {}  # odds that only this one is wrong
+    others = 1.0  # odds of everything else, against "more than one is wrong"
+    for number, (i, rest, prior) in enumerate(searches):
+        job.stage(sum(steps[:number]) / sum(steps), steps[number] / sum(steps))
+        seeds = structure_seeds(rest, job)
+        fits = np.array([variant_fits(s, seeds) for s in rest])
+        prior = min(prior, -math.log(len(sightings) * max(1, len(seeds))))
+        odds = np.exp(prior + _evidence(fits, np.delete(luck, i)))
+        innocent = chunk_fits(sightings[i], seeds)  # these seeds explain the whole list
+        others += odds[innocent].sum()
+        blame[i] = odds[~innocent].sum()
+    total = others + sum(blame.values())
+    return {i: float(odds / total) for i, odds in blame.items()}

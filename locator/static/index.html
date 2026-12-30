@@ -1053,7 +1053,7 @@ const MIN_FOUND = 3, GOOD_FOUND = 5;       // the server needs 3; 5 of mixed typ
 const STORE = "found-structures";          // kept in this browser between visits
 let found = [];                            // {template, chunk, rotation, mirror, certain}
 let seedNumber = 0;                        // a reply to an older search is ignored
-let searching = false;
+let searching = null;                      // the running search as {step}, its text for the user
 try { found = JSON.parse(localStorage.getItem(STORE)) ?? []; } catch { /* start empty */ }
 
 function keepStructure(candidate, certain) {
@@ -1090,7 +1090,7 @@ function showFound(variants) {
   // The other types share one grid size, so they are not independent clues.
   const missing = ["ruined_portal", "shipwreck", "village"].filter(s => !found.some(f => f.template.startsWith(`${s}/`)));
   const next = missing.length ? ` Most useful next: a ${missing.map(label).join(" or a ")}. The other types tell less together, because they share a grid size.` : "";
-  $("seedStep").textContent = searching ? "Searching. This takes from a second to a few minutes."
+  $("seedStep").textContent = searching ? searching.step
     : more > 0 ? `Solve screenshots of structures in one world and add each result. ${more} more needed for a safe answer.${next}`
     : `Ready to search. More structures make the answer safer.${next}`;
   $("findSeed").textContent = searching ? "Searching…" : "Find seed";
@@ -1111,20 +1111,20 @@ addEventListener("pagehide", () => { if (searching) navigator.sendBeacon("/api/s
 // Asks the server how far the search is until it ends.
 async function followSearch() {
   const box = $("seedProgress"), bar = box.querySelector("progress"), text = box.querySelector("p");
-  const started = performance.now();
+  const started = performance.now(), search = searching;
   bar.value = 0; text.textContent = "Starting…"; box.hidden = false;
   $("cancelSeed").disabled = false;
-  while (searching) {
+  while (searching === search) {
     await new Promise(done => setTimeout(done, 300));
     const state = await api("/api/seed/progress").catch(() => null);
-    if (!searching || !state?.running) continue;
+    if (searching !== search || !state?.running) continue;
     const seconds = (performance.now() - started) / 1000;
     bar.value = state.percent;
     // The first moments say little about the speed.
     const left = state.percent >= 3 && seconds > 1 ? seconds * (100 - state.percent) / state.percent : null;
     text.textContent = `${state.percent}%` + (left === null ? "" : `, about ${duration(left)} left`);
   }
-  box.hidden = true;
+  if (!searching) box.hidden = true;
 }
 
 const duration = seconds => seconds < 60 ? `${Math.ceil(seconds)} s` : `${Math.floor(seconds / 60)} min ${Math.floor(seconds % 60)} s`;
@@ -1132,19 +1132,42 @@ const duration = seconds => seconds < 60 ? `${Math.ceil(seconds)} s` : `${Math.f
 $("findSeed").addEventListener("click", async () => {
   foundChanged();
   const number = seedNumber;
-  searching = true;
+  searching = { step: "Searching. This takes from a second to a few minutes." };
   showFound();
   followSearch();
   let reply, problem;
   try { reply = await api("/api/seed", { structures: found }); }
   catch (error) { problem = errorText(error); }
-  searching = false;
+  searching = null;
   if (number !== seedNumber) { showFound(); return; }   // the list changed meanwhile
   showFound(reply?.candidates?.[0]?.variants);
   if (problem) add($("seedResult"), "p", problem[0].toUpperCase() + problem.slice(1), "bad");
   else if (reply.cancelled) add($("seedResult"), "p", "Search cancelled.", "hint");
-  else showSeed(reply);
+  else {
+    showSeed(reply);
+    if (!reply.certain && found.length > MIN_FOUND) checkStructures(reply);
+  }
 });
+
+// Names the structure that is probably wrong, if leaving it out explains the others.
+async function checkStructures({ total, candidates }) {
+  const number = seedNumber;
+  searching = { step: "Checking whether one structure is wrong. This can take a few minutes." };
+  const variants = candidates[0]?.variants;
+  showFound(variants);
+  followSearch();
+  const reply = await api("/api/seed/suspect", { structures: found }).catch(() => null);
+  searching = null;
+  showFound(number === seedNumber ? variants : undefined);
+  if (number !== seedNumber || !reply || reply.cancelled) return;
+  const f = found[reply.suspect];
+  if (f) {
+    add($("seedResult"), "p", `Check structure ${reply.suspect + 1} first: the ${label(f.template.split("/")[0]).toLowerCase()} at chunk ${f.chunk.join(", ")}. `
+      + "Without it, one seed explains all the others. Solve its screenshot again, or remove it if it is from another world.", "bad");
+  } else if (!total) {
+    add($("seedResult"), "p", "It is not clear which one. Another structure from this world can help to tell.", "hint");
+  }
+}
 
 function showSeed({ candidates, certain, doubts, total }) {
   const box = $("seedResult");

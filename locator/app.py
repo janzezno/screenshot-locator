@@ -29,6 +29,7 @@ from .seed import (
     find_seed,
     load_grid,
     load_town_centers,
+    suspect_structure,
     typed_seed,
     world_seeds,
 )
@@ -532,19 +533,32 @@ def create_app(data=DATA):
         seed_job.cancel()
         return jsonify(cancelled=True)
 
-    @app.post("/api/seed")
-    def seed():
+    def run_seed_search(work, sightings):
+        """The answer of `work`, which gets a new job that the page can watch and cancel."""
         nonlocal seed_job
-        sightings = _read_sightings(_json_object(), templates, data)
         if not seed_search.acquire(blocking=False):
             raise ValueError("another seed search is still running; try again when it is done")
         try:
             seed_job = Job()
-            search = find_seed(sightings, job=seed_job)
-        except Cancelled:
-            return jsonify(cancelled=True)
+            return work(sightings, job=seed_job)
         finally:
             seed_search.release()
+
+    @app.post("/api/seed/suspect")
+    def suspect_in_list():
+        sightings = _read_sightings(_json_object(), templates, data)
+        try:
+            return jsonify(suspect=run_seed_search(suspect_structure, sightings))
+        except Cancelled:
+            return jsonify(cancelled=True)
+
+    @app.post("/api/seed")
+    def seed():
+        sightings = _read_sightings(_json_object(), templates, data)
+        try:
+            search = run_seed_search(find_seed, sightings)
+        except Cancelled:
+            return jsonify(cancelled=True)
 
         # Seeds go out as text: they are too long for a JavaScript number.
         def text(number):

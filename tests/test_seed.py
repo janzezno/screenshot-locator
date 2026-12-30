@@ -25,6 +25,7 @@ from locator.seed import (
     load_town_centers,
     search_steps,
     structure_seeds,
+    suspect_structure,
     typed_seed,
     variant_fits,
     world_seeds,
@@ -265,16 +266,53 @@ def test_one_misread_template_does_not_hide_the_seed(planted):
 
 @pytest.mark.parametrize("wrong", range(5))
 def test_a_wrong_chunk_is_never_certain(planted, wrong):
-    s = planted[wrong]
-    x, z = s.chunk
-    step = 1 if (x + 1) % s.grid.spacing < s.grid.range else -1
-    planted[wrong] = replace(s, chunk=(x + step, z))
+    planted[wrong] = one_chunk_off(planted[wrong])
     assert find_seed(planted).doubts
 
 
 def test_two_worlds_mixed_are_never_certain(planted, plant):
     mixed = planted[:3] + [plant("ruined_portal", r, WORLD + 987654321) for r in ((-1, 0), (2, 2))]
     assert find_seed(mixed).doubts
+
+
+def one_chunk_off(sighting):
+    x, z = sighting.chunk
+    step = 1 if (x + 1) % sighting.grid.spacing < sighting.grid.range else -1
+    return replace(sighting, chunk=(x + step, z))
+
+
+@pytest.fixture
+def six(plant):
+    """Six structures are enough to tell which one is wrong."""
+    kinds = ("ruined_portal", "shipwreck", "shipwreck", "village", "igloo", "swamp_hut")
+    return [plant(s, (i, 1 - i)) for i, s in enumerate(kinds)]
+
+
+@pytest.mark.parametrize("wrong", range(6))
+def test_the_wrong_structure_is_named(six, wrong):
+    six[wrong] = one_chunk_off(six[wrong])
+    assert find_seed(six).doubts
+    job = Job()
+    assert suspect_structure(six, job) == wrong
+    assert job.percent == 100
+
+
+def test_no_structure_is_named_without_a_clear_reason(six):
+    assert suspect_structure(six) is None  # nothing is wrong
+    two_wrong = [one_chunk_off(six[0]), one_chunk_off(six[1]), *six[2:]]
+    assert suspect_structure(two_wrong) is None
+    # Three others are never enough to be sure.
+    assert suspect_structure([one_chunk_off(six[0]), *six[1:4]]) is None
+
+
+def test_page_can_ask_for_the_wrong_structure(plant, data):
+    # No village, because its templates lie in other folders.
+    kinds = ("ruined_portal", "ruined_portal", "shipwreck", "shipwreck", "igloo", "swamp_hut", "desert_pyramid")
+    listed = [plant(s, (i, 1 - i)) for i, s in enumerate(kinds)]
+    listed[3] = one_chunk_off(listed[3])
+    body = {"structures": [as_request(s) for s in listed]}
+    reply = create_app(data).test_client().post("/api/seed/suspect", json=body)
+    assert reply.get_json() == {"suspect": 3}
 
 
 def test_outposts_exist_in_one_of_five_places(plant):

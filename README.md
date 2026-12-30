@@ -60,6 +60,8 @@ To continue later, press **Save clicks**. It downloads a small file with your cl
 
 After solving, add the structure to the seed search. It needs at least 3 structures from one world. Five usually give one answer if a ruined portal, a shipwreck and a village are among them. The other types share a grid size, so together they tell less.
 
+If no seed is certain, the tool checks whether one structure is wrong, for example solved a chunk off or from another world, and names the one to look at first. That usually needs at least six structures.
+
 ## Limits
 
 - Reads the F3 text only in the default font and in English.
