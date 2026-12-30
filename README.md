@@ -13,7 +13,7 @@ It runs as a web page on your own computer. Screenshots are not uploaded anywher
 You need:
 
 - Linux and Python 3.14 (older versions and other systems are not tested)
-- Minecraft Java 26.2, installed by the official launcher
+- Minecraft Java 26.1 or newer, installed by the official launcher
 - `gcc`, only for the seed search
 
 ```sh
@@ -27,7 +27,7 @@ python3 -m venv .venv
 
 Then open http://127.0.0.1:5000.
 
-`get_data.py` copies the structure files out of your own game into `data/`. They belong to Mojang, so they are not in this repository. If your game is not in `~/.minecraft`, set `MINECRAFT_DIR`.
+`get_data.py` copies the structure files out of the newest release you have installed into `data/`. To use another one, add for example `--version 26.2`. They belong to Mojang, so they are not in this repository. If your game is not in `~/.minecraft`, set `MINECRAFT_DIR`.
 
 ## Use
 
@@ -49,7 +49,7 @@ After solving, add the structure to the seed search. It needs at least 3 structu
 
 ## Limits
 
-- Made and tested for Java 26.2, with the default font and English F3 text.
+- Made and tested with screenshots from Java 26.2, with the default font and English F3 text. The structure files of 26.1.2 and 26.3 work too, but screenshots from those versions are not tested.
 - By default it searches 16 chunks around the player, and 32 at most.
 - "Certain" is about the chunk. The rotation can be wrong for buildings that look alike from several sides.
 - Pillager outposts have only been tested on one real screenshot, which was not certain.

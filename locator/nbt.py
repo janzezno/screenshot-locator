@@ -84,6 +84,8 @@ def load_template(path):
     for entry in root["blocks"]:
         state = palette[entry["state"]]
         pos = tuple(entry["pos"])
-        name = state["Name"].removeprefix("minecraft:")
-        blocks[pos] = Block(pos, name, state.get("Properties", {}))
+        # Minecraft 26.3 renamed "Name" to "id" and "Properties" to "properties".
+        name = state["id"] if "id" in state else state["Name"]
+        properties = state.get("properties", state.get("Properties", {}))
+        blocks[pos] = Block(pos, name.removeprefix("minecraft:"), properties)
     return Template(tuple(root["size"]), blocks)
