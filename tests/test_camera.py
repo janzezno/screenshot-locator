@@ -1,5 +1,6 @@
 import numpy as np
 import pytest
+from conftest import camera_of
 
 from locator.camera import (
     Camera,
@@ -8,11 +9,6 @@ from locator.camera import (
     fov_to_focal,
     rms_error,
 )
-
-
-def camera_of(case):
-    c = case["camera"]
-    return Camera((c["x"], c["eye_y"], c["z"]), c["yaw"], c["pitch"])
 
 
 def test_fov_of_screenshot_05(cases):
