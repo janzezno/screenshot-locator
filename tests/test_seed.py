@@ -77,6 +77,13 @@ def test_planted_seed_is_found(planted):
     assert all(search.candidates[0].variants)
 
 
+def test_progress_rises_to_100(planted):
+    seen = []
+    find_seed(planted, on_progress=seen.append)
+    assert seen == sorted(set(seen))
+    assert seen[0] < 50 and seen[-1] == 100
+
+
 def test_one_misread_template_does_not_hide_the_seed(planted):
     planted[0] = replace(planted[0], rotation=(planted[0].rotation + 1) % 4)
     best = find_seed(planted).candidates[0]

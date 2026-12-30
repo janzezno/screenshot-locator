@@ -281,8 +281,11 @@ def _program():
     return program
 
 
-def structure_seeds(sightings):
-    """Every 48-bit seed that puts all sightings in their chunks."""
+def structure_seeds(sightings, on_progress=None):
+    """Every 48-bit seed that puts all sightings in their chunks.
+
+    `on_progress` is called with the finished percentage, which never goes down.
+    """
     # The first two are tested in the fast loop, so they should rule out the most.
     ordered = sorted(sightings, key=lambda s: -_odd_part(s.grid.range))
     threads = max(1, (os.cpu_count() or 1) - 2)  # leaves the computer usable
@@ -290,14 +293,28 @@ def structure_seeds(sightings):
     for s in ordered:
         offset = (c % s.grid.spacing for c in s.chunk)
         arguments += map(str, (_region_add(s), s.grid.range, *offset))
-    output = subprocess.run([_program(), *arguments], check=True, stdout=subprocess.PIPE).stdout
+    # The seeds go to a file, so that a full pipe can't block the search while only
+    # the progress is being read.
+    with tempfile.TemporaryFile() as found:
+        command = [_program(), *arguments]
+        with subprocess.Popen(command, stdout=found, stderr=subprocess.PIPE, text=True) as run:
+            highest = 0
+            for line in run.stderr:
+                # Threads can print slightly out of order.
+                if on_progress and line.strip().isdigit() and int(line) > highest:
+                    highest = int(line)
+                    on_progress(highest)
+        if run.returncode:
+            raise subprocess.CalledProcessError(run.returncode, command)
+        found.seek(0)
+        output = found.read()
     seeds = np.sort(np.frombuffer(output, dtype=np.uint64))
     for s in sightings:
         seeds = seeds[chunk_fits(s, seeds)]  # also applies the outpost's 1 in 5 rule
     return seeds
 
 
-def find_seed(sightings, shown=5):
+def find_seed(sightings, shown=5, on_progress=None):
     _check(sightings)
     chance = _chance_seeds(sightings)
     if chance > MAX_CHANCE_SEEDS:
@@ -305,7 +322,7 @@ def find_seed(sightings, shown=5):
     if search_steps(sightings) > MAX_STEPS:
         raise ValueError("this search would take too long; add a shipwreck, outpost or village")
 
-    seeds = structure_seeds(sightings)
+    seeds = structure_seeds(sightings, on_progress)
     if not len(seeds):
         doubt = "no seed gives all these chunks: one may be wrong or from another world"
         return SeedSearch([], 0, [doubt])

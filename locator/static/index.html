@@ -65,6 +65,9 @@
   #found li { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
   #found .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   #found button { width: auto; padding: 1px 8px; }
+  #seedProgress { margin-top: 8px; }
+  #seedProgress progress { width: 100%; accent-color: var(--accent); }
+  #seedProgress p { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
   #seedResult p { margin: 8px 0 0; overflow-wrap: anywhere; }
   #seedResult .seed { font-size: 18px; font-weight: 600; user-select: all; }
   #points .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -155,6 +158,10 @@
     <div class="row" style="margin-top:8px">
       <button id="findSeed" class="main">Find seed</button>
       <button id="clearFound">Clear list</button>
+    </div>
+    <div id="seedProgress" hidden>
+      <progress max="100" value="0" aria-label="Seed search progress"></progress>
+      <p class="hint"></p>
     </div>
     <div id="seedResult" aria-live="polite"></div>
   </section>
@@ -819,11 +826,32 @@ function showFound(variants) {
 
 $("clearFound").addEventListener("click", () => { found = []; foundChanged(); });
 
+// Asks the server how far the search is until it ends.
+async function followSearch() {
+  const box = $("seedProgress"), bar = box.querySelector("progress"), text = box.querySelector("p");
+  const started = performance.now();
+  bar.value = 0; text.textContent = "Starting…"; box.hidden = false;
+  while (searching) {
+    await new Promise(done => setTimeout(done, 300));
+    const state = await api("/api/seed/progress").catch(() => null);
+    if (!searching || !state?.running) continue;
+    const seconds = (performance.now() - started) / 1000;
+    bar.value = state.percent;
+    // The first moments say little about the speed.
+    const left = state.percent >= 3 && seconds > 1 ? seconds * (100 - state.percent) / state.percent : null;
+    text.textContent = `${state.percent}%` + (left === null ? "" : `, about ${duration(left)} left`);
+  }
+  box.hidden = true;
+}
+
+const duration = seconds => seconds < 60 ? `${Math.ceil(seconds)} s` : `${Math.floor(seconds / 60)} min ${Math.floor(seconds % 60)} s`;
+
 $("findSeed").addEventListener("click", async () => {
   foundChanged();
   const number = seedNumber;
   searching = true;
   showFound();
+  followSearch();
   let reply, problem;
   try { reply = await api("/api/seed", { structures: found }); }
   catch (error) { problem = errorText(error); }

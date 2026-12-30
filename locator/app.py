@@ -219,6 +219,7 @@ def create_app(data=DATA):
     app.json.sort_keys = False
     templates = list_templates(data)
     seed_search = Lock()  # one search uses nearly all processor cores
+    seed_progress = {"percent": 0}
 
     # Only listed templates are opened, so a request can't name any other file.
     def open_template(name):
@@ -367,13 +368,20 @@ def create_app(data=DATA):
             candidates=candidates,
         )
 
+    @app.get("/api/seed/progress")
+    def progress():
+        return jsonify(running=seed_search.locked(), **seed_progress)
+
     @app.post("/api/seed")
     def seed():
         sightings = _read_sightings(_json_object(), templates, data)
         if not seed_search.acquire(blocking=False):
             raise ValueError("another seed search is still running; try again when it is done")
+        seed_progress["percent"] = 0
         try:
-            search = find_seed(sightings)
+            search = find_seed(
+                sightings, on_progress=lambda percent: seed_progress.update(percent=percent)
+            )
         finally:
             seed_search.release()
 

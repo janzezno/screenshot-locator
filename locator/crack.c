@@ -5,7 +5,8 @@
 //   RANGE  spacing - separation
 //   X Z    chunk offset within the region, each 0 to RANGE - 1
 // At least two. The first is the pivot: the one the search steps through.
-// Writes each seed as 8 bytes in native order to stdout.
+// Writes each seed as 8 bytes in native order to stdout, and the finished percentage
+// to stderr, one number per line.
 //
 // java.util.Random keeps 48 bits of state, and nextInt(RANGE) is the top 31 bits
 // modulo RANGE. (The rare retry inside nextInt, about 1 in 10^8, is ignored.)
@@ -101,14 +102,14 @@ int main(int argc, char **argv) {
     for (uint32_t low = 0; low < 1u << 20; low++)
         if (low_bits_fit(seed_of(low))) lows[n++] = low;
 
+    int done = 0;
     omp_set_num_threads(atoi(argv[1]));
 #pragma omp parallel for schedule(dynamic, 16)
     for (int i = 0; i < n; i++) {
         const uint64_t low = lows[i];
         uint32_t first = 0; // lowest upper part that gives the pivot's X
         while (first < odd && (first * 8 + (uint32_t)(low >> 17)) % range != list[0].x) first++;
-        if (first == odd) continue;
-        const uint32_t steps = ((1u << 28) - first + odd - 1) / odd;
+        const uint32_t steps = first == odd ? 0 : ((1u << 28) - first + odd - 1) / odd;
         const uint64_t base = ((uint64_t)first << 20) | low, step = (uint64_t)odd << 20;
         for (uint32_t from = 0; from < steps; from += BLOCK) {
             const uint32_t size = steps - from < BLOCK ? steps - from : BLOCK;
@@ -141,6 +142,11 @@ int main(int argc, char **argv) {
                 fwrite(&seed, sizeof seed, 1, stdout);
             }
         }
+        int now;
+#pragma omp atomic capture
+        now = ++done;
+        int percent = (int)(100LL * now / n);
+        if (percent != (int)(100LL * (now - 1) / n)) fprintf(stderr, "%d\n", percent);
     }
     free(lows);
     return fflush(stdout) ? 1 : 0;
