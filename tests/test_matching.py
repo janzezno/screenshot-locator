@@ -147,7 +147,7 @@ def test_types_group_what_the_game_swaps():
     assert block_type("village", "jigsaw") is None
 
 
-NEW_VIEWS = ["giant_portal", "sea_portal", "desert_village", "sideways_ship"]
+NEW_VIEWS = ["giant_portal", "sea_portal", "desert_village", "sideways_ship", "desert_pyramid"]
 
 
 @pytest.mark.parametrize("name", NEW_VIEWS)
@@ -161,6 +161,17 @@ def test_labelled_game_screenshots(cases, name):
     # The FOV was searched, so this also checks what the game does to the setting.
     fov = case["fov_setting"] * np.prod([FOV_EFFECTS[e] for e in case["fov_effects"]])
     assert focal_to_fov(best.focal, 1440) == pytest.approx(fov, abs=1)
+
+
+def test_igloo_screenshot(cases):
+    # Apart from the others: the picture is about 10 px higher than F3 says, which
+    # throws the searched FOV off by 3 degrees.
+    result = match_case(
+        cases["igloo"], templates_of("igloo"), frame_height=1440, fov_range=(95, 99)
+    )
+    assert not result.doubts
+    assert result.matches[0].candidate.chunk == tuple(cases["igloo"]["expect"]["chunk"])
+    assert result.matches[0].candidate.orientation.rotation == 0
 
 
 @pytest.mark.parametrize("name", NEW_VIEWS)

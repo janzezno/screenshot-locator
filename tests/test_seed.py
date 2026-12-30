@@ -27,6 +27,7 @@ SETS = {
     "village": "villages",
     "pillager_outpost": "pillager_outposts",
     "igloo": "igloos",
+    "desert_pyramid": "desert_pyramids",
 }
 WORLD = 1234567890123  # invented
 
@@ -46,11 +47,13 @@ def plant(root):
             names = sorted(set(centers))
         elif structure == "igloo":
             names = ["top"]
+        elif structure == "desert_pyramid":
+            names = ["desert_pyramid"]
         elif structure != "pillager_outpost":
             names = [t.split("/")[-1] for t, s in list_templates(root / "data").items() if s == structure]
         for name in names:
             for rotation in range(4):
-                for mirror in (False, True) if structure == "ruined_portal" else (False,):
+                for mirror in (False, True) if structure in ("ruined_portal", "desert_pyramid") else (False,):
                     sighting = Sighting(structure, name, chunk, rotation, mirror, grid, centers)
                     if variant_fits(sighting, [seed])[0]:
                         return sighting
@@ -90,6 +93,24 @@ def test_igloos_find_the_seed(plant):
     search = find_seed(mixed)
     assert not search.doubts
     assert search.candidates[0].structure_seed == WORLD
+
+
+def test_pyramids_help_to_find_the_seed(plant):
+    mixed = [plant("desert_pyramid", (0, 0)), plant("desert_pyramid", (1, -2))]
+    mixed += [plant(s, (0, 1)) for s in ("ruined_portal", "shipwreck", "village")]
+    search = find_seed(mixed)
+    assert not search.doubts
+    assert search.candidates[0].structure_seed == WORLD
+    assert all(search.candidates[0].variants)
+
+
+def test_pyramid_faces_one_of_four_ways(plant):
+    # Of the eight turns, the game only uses these.
+    sighting = plant("desert_pyramid", (0, 0))
+    turns = [(r, m) for r in range(4) for m in (False, True)]
+    fits = [variant_fits(replace(sighting, rotation=r, mirror=m), range(1000)) for r, m in turns]
+    assert (np.sum(fits, axis=0) == 1).all()
+    assert [t for t, f in zip(turns, fits) if f.any()] == [(0, False), (1, False), (2, True), (3, True)]
 
 
 def test_igloos_alone_are_not_certain(plant):
@@ -204,7 +225,7 @@ def test_typed_seed(seed, typed):
 
 
 def test_real_screenshots_give_the_known_seed(root):
-    """Five structures in the user's own world; the answer stays in truth.json."""
+    """Seven structures in the user's own world; the answer stays in truth.json."""
     import json
 
     truth = json.loads((root / "truth.json").read_text())

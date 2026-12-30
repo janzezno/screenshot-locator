@@ -28,6 +28,11 @@ def load_spread(path):
     return Spread(placement["spacing"], placement["separation"])
 
 
+# Structures built in code face one of these directions, in the game's random order:
+# north, east, south, west. Each is a rotation and whether it is mirrored.
+FACINGS = ((2, True), (3, True), (0, False), (1, False))
+
+
 @dataclass(frozen=True)
 class Rules:
     """How the game may place one template."""
@@ -36,6 +41,10 @@ class Rules:
     can_mirror: bool = False
     # Possible template corners relative to the start piece, before rotation.
     shifts: tuple[tuple[int, int, int], ...] = ((0, 0, 0),)
+    # (rotation, mirror, pivot) of each way to turn it, where the game has its own list.
+    turns: tuple[tuple[int, bool, tuple[int, int]], ...] = ()
+    # Left and right look the same, so a user can't tell which of the two they clicked.
+    symmetric: bool = False
 
 
 def rules_for(structure, size):
@@ -51,6 +60,12 @@ def rules_for(structure, size):
         return Rules(pivot=(4, 15))
     if structure == "igloo":
         return Rules(pivot=(3, 5))
+    if structure == "desert_pyramid":
+        # Always fills the 21x21 blocks from the chunk corner, so each turn has a pivot.
+        middle = size[0] // 2
+        pivots = ((0, middle), (0, 0), (0, 0), (middle, middle))
+        turns = tuple((*facing, pivot) for facing, pivot in zip(FACINGS, pivots))
+        return Rules(turns=turns, symmetric=True)
     raise ValueError(f"no placement rules for {structure!r}")
 
 
@@ -82,9 +97,9 @@ class Orientation:
 
 
 def orientations(rules):
-    return [
-        Orientation(rotation, mirror, rules.pivot, shift)
-        for shift in rules.shifts
+    turns = rules.turns or [
+        (rotation, mirror, rules.pivot)
         for mirror in ((False, True) if rules.can_mirror else (False,))
         for rotation in range(4)
     ]
+    return [Orientation(*turn, shift) for shift in rules.shifts for turn in turns]

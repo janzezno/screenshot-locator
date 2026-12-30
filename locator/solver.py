@@ -24,6 +24,7 @@ class Candidate:
     focal: float
     yaw_error: float  # degrees the view was turned from the F3 yaw
     rms: float
+    flipped: bool = False  # the clicked blocks were on the other side of the template
 
     def world_blocks(self, blocks):
         """World positions of template blocks, shape (..., 3)."""
@@ -125,6 +126,7 @@ def solve(
     max_yaw_error=4.0,
     y_range=(-64, 320),
     radius=16,
+    flip_width=None,
 ):
     """Rank start chunks by how well they explain the labelled blocks.
 
@@ -134,6 +136,9 @@ def solve(
 
     While the player turns, the picture and the F3 text can be a few degrees
     apart, so the yaw may differ from F3 by up to `max_yaw_error`.
+
+    With `flip_width`, the width of a symmetric template, the blocks are also tried
+    on the other side.
     """
     blocks = np.asarray(blocks, dtype=int).reshape(-1, 3)
     pixels = np.asarray(pixels, dtype=float).reshape(-1, 2)
@@ -146,12 +151,21 @@ def solve(
     chunks = _chunks_in_range(camera.eye, radius, spread)
     clicked = blocks + np.asarray(middles) - 0.5
 
+    sides = [clicked]
+    if flip_width is not None:
+        sides.append(np.array([flip_width - 1, 0, 0]) + clicked * [-1, 1, 1])
+
     def search(chunks, step):
         steps = int(max_yaw_error / step + 1e-9)
         yaw_errors = np.arange(-steps, steps + 1) * step
-        return _search(
-            camera, clicked, offsets, rules, chunks, heights, focal_range, yaw_errors
-        )
+        best = {}
+        for i, side in enumerate(sides):
+            for c in _search(
+                camera, side, offsets, rules, chunks, heights, focal_range, yaw_errors
+            ):
+                if c.chunk not in best or c.rms < best[c.chunk].rms:
+                    best[c.chunk] = replace(c, flipped=i == 1)
+        return sorted(best.values(), key=lambda c: c.rms)
 
     candidates = search(chunks, COARSE_YAW_STEP) if len(chunks) else []
     if candidates and max_yaw_error > 0:

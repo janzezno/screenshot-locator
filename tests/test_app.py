@@ -33,6 +33,7 @@ def test_page_and_template_list(client):
         "pillager_outpost",
         "village",
         "igloo",
+        "desert_pyramid",
     }
     assert PORTAL in [t["id"] for t in templates]
 
@@ -62,6 +63,35 @@ def test_solving_portal_9(client, cases, portal_request):
     x = [corner[0] for face in best["faces"] for corner in face]
     clicked = [p["pixel"][0] for p in portal_request["points"]]
     assert min(x) < min(clicked) and max(x) > max(clicked)
+
+
+# Blocks of the points in truth.json, on the side where they really are.
+PYRAMID_BLOCKS = [
+    (2, 7, 0), (2, 6, 0), (2, 5, 0), (2, 2, 0), (1, 4, 0), (3, 4, 0), (0, 5, 2),
+    (18, 5, 0), (17, 4, 0), (19, 4, 0), (9, 5, 0), (10, 5, 0), (11, 5, 0),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("other_side", [False, True])
+def test_solving_the_pyramid_from_either_side(client, cases, other_side):
+    # Its outside is symmetric, so the 3D view doesn't show which side is which.
+    case = cases["desert_pyramid"]
+    pixels = [p["pixel"] for p in case["points"]]
+    clicked = [(20 - x, y, z) if other_side else (x, y, z) for x, y, z in PYRAMID_BLOCKS]
+    request = {
+        "template": "desert_pyramid/desert_pyramid",
+        **f3_of(case),
+        "centre": [1280, 720],
+        "frame_height": [1440],
+        "radius": [16],
+        "points": [{"block": b, "pixel": p} for b, p in zip(clicked, pixels)],
+    }
+    result = client.post("/api/solve", json=request).get_json()
+    best = result["candidates"][0]
+    assert result["certain"], result["doubts"]
+    assert best["chunk"] == case["expect"]["chunk"]
+    assert (best["rotation"], best["mirror"]) == (270, True)
+    assert max(p["error"] for p in best["points"]) < 12
 
 
 @pytest.mark.parametrize(
@@ -112,6 +142,8 @@ def test_every_structure_has_block_types(client):
         )
     igloo = client.get("/api/types/igloo").get_json()
     assert "ice" in igloo and "oak_trapdoor" not in igloo
+    pyramid = client.get("/api/types/desert_pyramid").get_json()
+    assert "orange_terracotta" in pyramid and "sand" not in pyramid
     assert client.get("/api/types/mineshaft").status_code == 404
 
 

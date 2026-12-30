@@ -43,6 +43,7 @@ STRUCTURES = {
     "pillager_outpost": ("pillager_outposts", "watchtower*.nbt"),
     "village": ("villages", "**/town_centers/*.nbt"),
     "igloo": ("igloos", "top.nbt"),  # the basement is out of sight
+    "desert_pyramid": ("desert_pyramids", "*.nbt"),  # made by tools/extract_pyramid.sh
 }
 MAX_RADIUS = 32  # chunks; memory and time grow with the square of this
 MAX_POINTS = 100
@@ -189,6 +190,10 @@ def _middles(blocks, template):
 
 def _describe(candidate, camera, blocks, pixels, template, frame_height):
     middles = np.array(blocks) + _middles(blocks, template)
+    if candidate.flipped:
+        width = template.size[0]
+        blocks = [(width - 1 - x, y, z) for x, y, z in blocks]
+        middles = np.array([width, 0, 0]) + middles * [-1, 1, 1]
     projected = candidate.camera(camera).project(
         candidate.world_points(middles), candidate.focal
     )
@@ -311,16 +316,18 @@ def create_app(data=DATA):
         camera, frame_height = _read_camera(body)
         radius = _read_radius(body)
         structure = templates[name]
+        rules = rules_for(structure, template.size)
         solution = solve(
             camera,
             blocks,
             pixels,
-            rules_for(structure, template.size),
+            rules,
             open_spread(structure),
             middles=_middles(blocks, template),
             frame_height=frame_height,
             fov_range=_read_fov_range(body),
             radius=radius,
+            flip_width=template.size[0] if rules.symmetric else None,
         )
         return jsonify(
             certain=solution.certain,

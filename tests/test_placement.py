@@ -47,6 +47,19 @@ def test_igloo_turns_around_its_middle():
     assert turned == [(0, 0, 0), (8, 0, 2), (6, 0, 10), (-2, 0, 8)]
 
 
+def test_pyramid_fills_the_same_blocks_in_every_direction():
+    # Checked against the 26.2 game code, which places every block at these spots.
+    turned = [
+        tuple(tuple(int(v) for v in o.apply(p)) for p in ((0, 0, 0), (2, 0, 5)))
+        for o in orientations(rules_for("desert_pyramid", (21, 11, 21)))
+    ]
+    north, east, south, west = turned
+    assert north == ((0, 0, 20), (2, 0, 15))
+    assert east == ((0, 0, 0), (5, 0, 2))
+    assert south == ((0, 0, 0), (2, 0, 5))
+    assert west == ((20, 0, 0), (15, 0, 2))
+
+
 def test_unknown_structure_is_rejected():
     with pytest.raises(ValueError):
         rules_for("mineshaft", (1, 1, 1))

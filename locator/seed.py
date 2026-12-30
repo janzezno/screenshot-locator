@@ -17,6 +17,8 @@ from threading import Lock
 
 import numpy as np
 
+from .placement import FACINGS
+
 SOURCE = Path(__file__).with_name("crack.c")
 BUILD = SOURCE.parent.parent / "build"
 
@@ -160,6 +162,11 @@ def variant_fits(sighting, seeds):
         return fits
 
     random = _structure_random(seeds, sighting.chunk)
+    if sighting.structure == "desert_pyramid":
+        turn = (sighting.rotation, sighting.mirror)
+        if turn not in FACINGS:
+            return np.zeros(len(seeds), dtype=bool)
+        return random.int(4) == FACINGS.index(turn)
     fits = random.int(4) == sighting.rotation
     if sighting.structure == "shipwreck":
         state = random.state
@@ -352,7 +359,7 @@ def find_seed(sightings, shown=5, job=None):
     if chance > MAX_CHANCE_SEEDS:
         raise ValueError("these structures allow too many seeds; add another one")
     if search_steps(sightings) > MAX_STEPS:
-        raise ValueError("this search would take too long; add an igloo, outpost, shipwreck or village")
+        raise ValueError("this search would take too long; add an igloo, outpost, pyramid, shipwreck or village")
 
     seeds = structure_seeds(sightings, job)
     if not len(seeds):
