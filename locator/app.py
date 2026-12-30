@@ -17,7 +17,7 @@ from PIL import Image
 from .calibration import FOV_LIMITS, calibrate_from_outline
 from .camera import FOV_EFFECTS, Camera, focal_to_fov
 from .f3 import read_f3
-from .matching import TooVague, block_type, blocks_by_type, match
+from .matching import MIN_CLICKS, TooVague, block_type, blocks_by_type, match
 from .nbt import load_template
 from .placement import load_spread, rules_for
 from .seed import (
@@ -32,7 +32,8 @@ from .seed import (
     world_seeds,
 )
 from .shapes import block_box, block_middle, projected_faces, visible_blocks
-from .solver import solve
+from .solver import MIN_POINTS, solve
+from .suspect import suspect_click
 
 DATA = Path(__file__).resolve().parent.parent / "data"
 
@@ -48,6 +49,7 @@ STRUCTURES = {
 MAX_RADIUS = 32  # chunks; memory and time grow with the square of this
 MAX_POINTS = 100
 MAX_TYPED_POINTS = 30  # each one is compared with every block of its type
+MAX_CHECKED_POINTS = 20  # the check for a bad click solves once per click
 SHOWN_CANDIDATES = 5
 UNKNOWN_FOV = (60, 110)  # searched when the FOV is not given
 FOV_MARGIN = 2  # degrees around a given FOV
@@ -335,24 +337,30 @@ def create_app(data=DATA):
             outline=camera.project(best.corners, best.focal).tolist(),
         )
 
-    @app.post("/api/solve")
-    def solve_points():
-        body = _json_object()
-        name = body.get("template")
-        if not isinstance(name, str) or name not in templates:
-            raise ValueError("choose a template")
-        template = open_template(name)
-        blocks, pixels = _read_points(body, template)
-        matched = body.get("matched", False)  # whether the matcher chose the template
-        if not isinstance(matched, bool):
-            raise ValueError("matched must be true or false")
+    def read_view(body):
+        """The search options that the solver and the matcher share."""
         camera, frame_height = _read_camera(body)
-        view = {
+        return {
             "camera": camera,
             "frame_height": frame_height,
             "fov_range": _read_fov_range(body),
             "radius": _read_radius(body),
         }
+
+    def read_labelled(body):
+        """Template name, template, blocks, pixels and whether the matcher chose it."""
+        name = body.get("template")
+        if not isinstance(name, str) or name not in templates:
+            raise ValueError("choose a template")
+        template = open_template(name)
+        blocks, pixels = _read_points(body, template)
+        matched = body.get("matched", False)
+        if not isinstance(matched, bool):
+            raise ValueError("matched must be true or false")
+        return name, template, blocks, pixels, matched
+
+    def solve_labelled(name, template, blocks, pixels, matched, view):
+        """Candidates and doubts for clicks on known blocks of one template."""
         structure = templates[name]
         rules = rules_for(structure, template.size)
         solution = solve(
@@ -373,12 +381,37 @@ def create_app(data=DATA):
                 )
                 if doubt not in solution.doubts
             ]
+        return solution.candidates, doubts
+
+    def read_typed(body):
+        """Structure, block types and pixels."""
+        structure = body.get("structure")
+        if not isinstance(structure, str) or structure not in STRUCTURES:
+            raise ValueError("choose a structure")
+        return structure, *_read_typed_points(body, types_of(structure))
+
+    def match_typed(structure, types, pixels, view):
+        return match(
+            types=types,
+            pixels=pixels,
+            templates=typed_templates(structure),
+            spread=open_spread(structure),
+            **view,
+        )
+
+    @app.post("/api/solve")
+    def solve_points():
+        body = _json_object()
+        name, template, blocks, pixels, matched = read_labelled(body)
+        view = read_view(body)
+        camera, frame_height = view["camera"], view["frame_height"]
+        candidates, doubts = solve_labelled(name, template, blocks, pixels, matched, view)
         return jsonify(
             certain=not doubts,
             doubts=doubts,
             candidates=[
                 _describe(c, camera, blocks, pixels, template, frame_height)
-                for c in solution.candidates[:SHOWN_CANDIDATES]
+                for c in candidates[:SHOWN_CANDIDATES]
             ],
         )
 
@@ -391,21 +424,10 @@ def create_app(data=DATA):
     @app.post("/api/match")
     def match_points():
         body = _json_object()
-        structure = body.get("structure")
-        if not isinstance(structure, str) or structure not in STRUCTURES:
-            raise ValueError("choose a structure")
-        types, pixels = _read_typed_points(body, types_of(structure))
-        camera, frame_height = _read_camera(body)
-        matching = match(
-            camera,
-            types,
-            pixels,
-            typed_templates(structure),
-            open_spread(structure),
-            frame_height=frame_height,
-            fov_range=_read_fov_range(body),
-            radius=_read_radius(body),
-        )
+        structure, types, pixels = read_typed(body)
+        view = read_view(body)
+        camera, frame_height = view["camera"], view["frame_height"]
+        matching = match_typed(structure, types, pixels, view)
         candidates = []
         for found in matching.matches[:SHOWN_CANDIDATES]:
             template = open_template(found.template)
@@ -421,6 +443,41 @@ def create_app(data=DATA):
             templates=matching.templates,
             candidates=candidates,
         )
+
+    @app.post("/api/check")
+    def check_clicks():
+        """Which click to check, for the body of an /api/solve or /api/match request.
+
+        This only points at a click. It never makes an answer certain.
+        """
+        body = _json_object()
+        view = read_view(body)
+        if "structure" in body:
+            structure, types, pixels = read_typed(body)
+            needed = MIN_CLICKS
+
+            def judge(kept):
+                some_types, some_pixels = [types[i] for i in kept], [pixels[i] for i in kept]
+                try:
+                    matching = match_typed(structure, some_types, some_pixels, view)
+                except TooVague:
+                    return math.inf, False
+                found = [m.candidate for m in matching.matches]
+                return found[0].rms if found else math.inf, not matching.doubts
+        else:
+            name, template, blocks, pixels, matched = read_labelled(body)
+            needed = MIN_CLICKS if matched else MIN_POINTS
+
+            def judge(kept):
+                some_blocks, some_pixels = [blocks[i] for i in kept], [pixels[i] for i in kept]
+                found, doubts = solve_labelled(
+                    name, template, some_blocks, some_pixels, matched, view
+                )
+                return found[0].rms if found else math.inf, not doubts
+
+        if not needed < len(pixels) <= MAX_CHECKED_POINTS:
+            return jsonify(suspect=None)  # the rest could not be certain, or it takes too long
+        return jsonify(suspect=suspect_click(len(pixels), judge))
 
     @app.get("/api/seed/progress")
     def progress():

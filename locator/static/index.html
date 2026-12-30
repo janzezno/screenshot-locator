@@ -191,12 +191,15 @@ let hovered = null;
 let points = [];                           // {block, name, pixel}
 let pendingPixel = null, pendingBlock = null;
 let result = null, shown = 0;
+let checking = false;                      // looking for such a click
+let suspect = null;                        // index of the click that the others contradict
 let corners = null;                        // clicked outline corners while measuring the FOV
 let measured = null;                       // reply of /api/calibrate
 let measureNumber = 0;
 const typed = { xyz: false, facing: false };   // whether the user edited the field
 let readNumber = 0;
 const FOV_HINT = $("fovText").textContent;
+let solving = false;                       // waiting for the answer to a solve
 let solveNumber = 0;                       // a reply to an older request is ignored
 
 // ---------- shared canvas helpers ----------
@@ -219,25 +222,31 @@ function trace(ctx, polygon) {
 }
 
 // Tells clicks from drags. Positions are relative to the canvas.
-function onPointer(canvas, { click, drag, move, leave }) {
-  let start = null, last = null, dragging = false;
+// `grab` may take over a drag: it returns { drag, drop, cancel }, or nothing.
+function onPointer(canvas, { click, drag, move, leave, grab }) {
+  let start = null, last = null, dragging = false, held = null;
   const at = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   canvas.addEventListener("pointerdown", e => {
     if (e.button !== 0) return;
     start = last = at(e); dragging = false;
+    held = grab?.(start) ?? null;
     canvas.setPointerCapture(e.pointerId);
   });
   canvas.addEventListener("pointermove", e => {
     const p = at(e);
     if (!start) { move?.(p); return; }
     if (Math.hypot(p[0] - start[0], p[1] - start[1]) > 4) dragging = true;
-    if (dragging) { drag(p[0] - last[0], p[1] - last[1]); last = p; }
+    if (dragging) { (held?.drag ?? drag)(p[0] - last[0], p[1] - last[1]); last = p; }
   });
   canvas.addEventListener("pointerup", () => {
     if (start && !dragging) click(start);
-    start = null;
+    else if (start) held?.drop();
+    start = held = null;
   });
-  canvas.addEventListener("pointercancel", () => { start = null; });
+  canvas.addEventListener("pointercancel", () => {
+    if (start && dragging) held?.cancel();
+    start = held = null;
+  });
   canvas.addEventListener("pointerleave", () => leave?.());
 }
 
@@ -329,7 +338,7 @@ function drawShot() {
       ctx.beginPath(); ctx.moveTo(...toCanvas(points[i].pixel)); ctx.lineTo(...toCanvas(p.pixel)); ctx.stroke();
     });
   }
-  points.forEach((p, i) => marker(ctx, p.pixel, i + 1, "#ffb62e"));
+  points.forEach((p, i) => marker(ctx, p.pixel, i + 1, i === suspect ? "#ff8d7a" : "#ffb62e"));
   if (measured?.outline) {
     trace(ctx, measured.outline.map(toCanvas));
     ctx.lineWidth = 1.5; ctx.strokeStyle = "#ff5cf0"; ctx.stroke();
@@ -338,11 +347,44 @@ function drawShot() {
   if (pendingPixel) marker(ctx, pendingPixel, points.length + 1, "#fff");
 }
 
+const toImage = ([x, y]) => [(x - view.x) / view.scale, (y - view.y) / view.scale];
+const inImage = ([x, y]) => x >= 0 && y >= 0 && x <= image.width && y <= image.height;
+
+// The marker under the pointer: the nearest one, and only within its own cross.
+function markerAt([x, y]) {
+  let nearest = null, least = 9;
+  if (!image || corners) return nearest;   // the corners of the FOV measurement come first
+  for (const point of points) {
+    const [px, py] = toCanvas(point.pixel), distance = Math.hypot(px - x, py - y);
+    if (distance < least) { least = distance; nearest = point; }
+  }
+  return nearest;
+}
+
 onPointer($("shot"), {
-  click([x, y]) {
+  // Moves by steps, so the marker does not jump to the pointer when it is picked up.
+  grab(p) {
+    const point = markerAt(p);
+    if (!point) return null;
+    const before = point.pixel;
+    return {
+      drag(dx, dy) {
+        const [x, y] = point.pixel;
+        const moved = [x + dx / view.scale, y + dy / view.scale];
+        if (!points.includes(point) || !inImage(moved)) return;
+        point.pixel = moved;
+        // The old answer and its lines belong to the old place.
+        if (result || solving) changed(); else drawShot();
+      },
+      drop() { if (points.includes(point)) changed(); },
+      cancel() { point.pixel = before; drawShot(); },
+    };
+  },
+  move(p) { $("shot").style.cursor = markerAt(p) ? "move" : ""; },
+  click(p) {
     if (!image) return;
-    const pixel = [(x - view.x) / view.scale, (y - view.y) / view.scale];
-    if (pixel[0] < 0 || pixel[1] < 0 || pixel[0] > image.width || pixel[1] > image.height) return;
+    const pixel = toImage(p);
+    if (!inImage(pixel)) return;
     if (corners) { addCorner(pixel); return; }
     pendingPixel = pixel;
     pair();
@@ -540,7 +582,7 @@ function pair() {
 // The input is different now, so an old answer must not stay on screen.
 function changed() {
   solveNumber++;
-  result = null; shown = 0;
+  result = null; shown = 0; suspect = null; checking = solving = false;
   $("result").hidden = true;
   $("error").textContent = "";
   $("solve").textContent = "Solve";
@@ -556,17 +598,17 @@ function showStep() {
     : pendingPixel ? (unknown() ? "Now choose what kind of block it is." : "Now click the same block in the 3D view.")
     : pendingBlock ? "Now click the middle of that block in the screenshot."
     : more > 0 ? `Click a block in the screenshot, at the middle of the whole block, not of its front face. For a trapdoor or slab, click the middle of the part you see. ${more} more needed, best at different distances.${unknown() ? " Rare blocks such as chests and gold help most." : ""}`
-    : "Ready to solve. More blocks make the answer safer.";
+    : "Ready to solve. Drag a marker to correct it. More blocks make the answer safer.";
   $("solve").disabled = !image || !points.length;
 }
 
 function showPoints() {
   $("points").replaceChildren(...points.map((p, i) => {
     const item = document.createElement("li"), what = document.createElement("span"), remove = document.createElement("button");
-    what.className = "what";
+    what.className = i === suspect ? "what bad" : "what";
     const fit = result?.candidates[shown]?.points[i];
     const block = p.block ?? fit?.block;
-    what.textContent = `${i + 1}. ${label(p.name)}${block ? ` (${block.join(", ")})` : ""}` + (fit ? `, ${fit.error.toFixed(1)} px off` : "");
+    what.textContent = `${i + 1}. ${label(p.name)}${block ? ` (${block.join(", ")})` : ""}` + (fit ? `, ${fit.error.toFixed(1)} px off` : "") + (i === suspect ? ", check this one" : "");
     remove.textContent = "Remove";
     remove.setAttribute("aria-label", `Remove block ${i + 1}`);
     remove.addEventListener("click", () => { points.splice(i, 1); changed(); });
@@ -709,18 +751,33 @@ $("solve").addEventListener("click", async () => {
     };
     changed();
     number = solveNumber;
+    solving = true;
     $("solve").disabled = true;
     $("solve").textContent = "Solving…";
     const reply = await api(structure ? "/api/match" : "/api/solve", body);
     if (number !== solveNumber) return;
     result = reply;
     showResult(); showPoints(); drawShot();
+    if (!reply.certain && reply.candidates.length) checkClicks(body, number);
   } catch (error) {
     if (number === undefined || number === solveNumber) showError(error);
   } finally {
-    if (number === solveNumber) { $("solve").textContent = "Solve"; showStep(); }
+    if (number === solveNumber) { solving = false; $("solve").textContent = "Solve"; showStep(); }
   }
 });
+
+// Looks for one click that the others contradict. It is only a hint: the answer stays
+// "not certain" until the user corrects the click and solves again.
+async function checkClicks(body, number) {
+  if (body.points.length <= minPoints()) return;   // the rest would be too few to judge by
+  checking = true;
+  showResult();
+  const reply = await api("/api/check", body).catch(() => null);
+  if (number !== solveNumber) return;
+  checking = false;
+  suspect = reply?.suspect ?? null;
+  showResult(); showPoints(); drawShot();
+}
 
 function add(parent, tag, text, className) {
   const element = document.createElement(tag);
@@ -742,6 +799,9 @@ function showResult() {
   if (shown) add(answer, "span", `choice ${shown + 1}, not the best fit`, "bad");
   else add(answer, "span", certain ? "certain" : "not certain", certain ? "good" : "bad");
   if (!shown) for (const doubt of doubts) add(box, "p", doubt[0].toUpperCase() + doubt.slice(1) + ".", "bad");
+  if (!shown && checking) add(box, "p", "Checking whether one of the blocks is off…", "hint");
+  if (!shown && suspect !== null)
+    add(box, "p", `Check block ${suspect + 1}, ${label(points[suspect].name)}: the other blocks agree with each other without it. Is it the right block, and is the marker on its middle? Drag the marker or remove the block, then solve again.`, "bad");
   if (best.template) {
     const others = shown ? [] : result.templates.filter(t => t !== best.template);
     const line = add(box, "p", `Template ${templateLabel(best.template)}. `);

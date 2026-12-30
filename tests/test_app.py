@@ -280,3 +280,56 @@ def test_fov_effects_change_the_searched_fov(client, portal_request):
 def test_unknown_fov_effects_are_refused(client, portal_request, effects):
     reply = client.post("/api/solve", json=portal_request | {"fov_effects": effects})
     assert reply.status_code == 400 and "fov_effects" in reply.get_json()["error"]
+
+
+def move_click(request, index, by):
+    x, y = request["points"][index]["pixel"]
+    request["points"][index] = request["points"][index] | {"pixel": [x + by, y]}
+
+
+@pytest.mark.parametrize("matched", [False, True])
+def test_a_misplaced_click_is_named(client, portal_request, matched):
+    request = portal_request | {"matched": matched}
+    move_click(request, 4, 60)
+    assert not client.post("/api/solve", json=request).get_json()["certain"]
+    # Only the click: the check must not hand out an answer.
+    assert client.post("/api/check", json=request).get_json() == {"suspect": 4}
+
+
+def test_two_misplaced_clicks_are_not_narrowed_down_to_one(client, portal_request):
+    move_click(portal_request, 3, 90)
+    move_click(portal_request, 0, -90)
+    assert client.post("/api/check", json=portal_request).get_json() == {"suspect": None}
+
+
+def test_the_bad_click_of_a_real_screenshot_is_named(client, cases):
+    # Without click 4 the error nearly halves too, but the chunk is then wrong.
+    case = cases["ship_view_2"]
+    request = {
+        "structure": "shipwreck",
+        **f3_of(case),
+        "centre": case["camera"]["centre"],
+        "frame_height": [1440],
+        "radius": [16],
+        "points": [{"type": p["type"], "pixel": p["pixel"]} for p in case["points"]],
+    }
+    assert client.post("/api/check", json=request).get_json() == {"suspect": 6}
+
+
+@pytest.mark.parametrize("count", [4, 21])
+def test_too_few_or_too_many_clicks_are_not_checked(
+    client, portal_request, count, monkeypatch
+):
+    monkeypatch.setattr("locator.app.solve", None)  # it would fail if it were used
+    points = (portal_request["points"] * 3)[:count]
+    reply = client.post("/api/check", json=portal_request | {"points": points})
+    assert reply.get_json() == {"suspect": None}
+
+
+@pytest.mark.parametrize(
+    "change, message",
+    [({"template": None}, "template"), ({"structure": "mineshaft"}, "structure")],
+)
+def test_bad_check_input_gets_an_explanation(client, portal_request, change, message):
+    reply = client.post("/api/check", json=portal_request | change)
+    assert reply.status_code == 400 and message in reply.get_json()["error"]
