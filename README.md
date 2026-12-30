@@ -13,7 +13,7 @@ It runs as a web page on your own computer. Screenshots are not uploaded anywher
 You need:
 
 - Python 3.12 or newer
-- Linux. Windows and macOS should work too, but have not been tried with a real game
+- Linux, Windows or macOS. The tests run on all three, but Windows and macOS have not been tried with a real game
 - Minecraft Java 26.1 or newer, installed by the official launcher
 - A C compiler, only for the seed search: `gcc` or `clang`
 
@@ -55,12 +55,27 @@ After solving, add the structure to the seed search. It needs at least 3 structu
 
 ## Limits
 
-- Made and tested with screenshots from Java 26.2, with the default font and English F3 text. The structure files of 26.1.2 and 26.3 work too, but screenshots from those versions are not tested.
+- Reads the F3 text only in the default font and in English.
+- Tested with screenshots from Java 26.2 only. See the table below for other versions.
 - By default it searches 16 chunks around the player, and 32 at most.
 - "Certain" is about the chunk. The rotation can be wrong for buildings that look alike from several sides.
 - Pillager outposts have only been tested on one real screenshot, which was not certain.
 
 Please don't use this to find players on a live stream, or on servers whose rules forbid it.
+
+### Minecraft versions
+
+The version of your screenshot can differ from the one that filled `data/`. This is what has been checked:
+
+| Version | Real screenshots | Structure files and placement rules | Game code |
+|---|---|---|---|
+| 26.3 | not yet | same as 26.2 | same as 26.2 |
+| 26.2 | yes | yes | yes |
+| 26.1.2 | not yet | same as 26.2 | same as 26.2 |
+| 1.21.11, 1.21.1 | not yet | same as 26.2 | not checked |
+| 1.20.1, 1.18.2 | not yet | same, except one or two ground blocks in desert village centres; the 1.18.2 files don't have the rule that makes outposts rarer | not checked |
+
+"Game code" means the parts that decide the field of view, the text of the F3 position lines and where structures go. The structure files don't include the desert pyramid, jungle temple and swamp hut, which are built in code. Versions before 1.18.2 have not been looked at.
 
 ## Tests
 
