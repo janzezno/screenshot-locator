@@ -1,0 +1,10 @@
+/.pytest_cache
+__pycache__/
+
+# Mojang's files: keep local
+/data/
+
+# Contain the seed, or coordinates that lead to it: keep local while the run is live
+/truth.json
+/screenshots/
+/prototype/
