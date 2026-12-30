@@ -7,12 +7,21 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from locator.camera import Camera  # noqa: E402
+from locator.camera import EYE_HEIGHT, Camera  # noqa: E402
 
 
 def camera_of(case):
     c = case["camera"]
     return Camera((c["x"], c["eye_y"], c["z"]), c["yaw"], c["pitch"])
+
+
+def f3_of(case):
+    """The F3 values of a case. They stay in truth.json, which is not committed."""
+    c = case["camera"]
+    return {
+        "xyz": [c["x"], round(c["eye_y"] - EYE_HEIGHT, 5), c["z"]],
+        "facing": [c["yaw"], c["pitch"]],
+    }
 
 
 @pytest.fixture

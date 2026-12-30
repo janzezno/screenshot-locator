@@ -30,6 +30,16 @@ class Candidate:
         origin = (self.chunk[0] * 16, self.origin_y, self.chunk[1] * 16)
         return self.orientation.apply(blocks) + np.array(origin)
 
+    def world_points(self, points):
+        """World positions of points in template space, where a block spans index to
+        index + 1. Rotation moves indices, so corners must go through the centre.
+        """
+        return self.world_blocks(np.asarray(points, dtype=float) - 0.5) + 0.5
+
+    def camera(self, camera):
+        """The F3 camera, turned by this candidate's yaw error."""
+        return replace(camera, yaw=camera.yaw + self.yaw_error)
+
 
 @dataclass(frozen=True)
 class Solution:

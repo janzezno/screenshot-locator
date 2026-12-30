@@ -1,0 +1,141 @@
+import pytest
+from conftest import f3_of
+
+from locator.app import create_app
+
+PORTAL = "ruined_portal/portal_9"
+
+
+@pytest.fixture
+def client():
+    return create_app().test_client()
+
+
+@pytest.fixture
+def portal_request(cases):
+    case = cases["portal_9"]
+    return {
+        "template": PORTAL,
+        **f3_of(case),
+        "centre": [960, 540],
+        "frame_height": [1080],
+        "radius": [16],
+        "points": [{"block": p["block"], "pixel": p["pixel"]} for p in case["points"]],
+    }
+
+
+def test_page_and_template_list(client):
+    assert client.get("/").status_code == 200
+    templates = client.get("/api/templates").get_json()
+    assert {t["structure"] for t in templates} == {
+        "ruined_portal",
+        "shipwreck",
+        "pillager_outpost",
+        "village",
+    }
+    assert PORTAL in [t["id"] for t in templates]
+
+
+def test_every_listed_template_can_be_opened(client):
+    for template in client.get("/api/templates").get_json():
+        reply = client.get(f"/api/template/{template['id']}")
+        assert reply.status_code == 200, template
+        assert reply.get_json()["blocks"], template
+
+
+@pytest.mark.parametrize("name", ["igloo/top", "../../truth", "ruined_portal/nope"])
+def test_unlisted_templates_are_not_opened(client, name):
+    assert client.get(f"/api/template/{name}").status_code == 404
+
+
+def test_solving_portal_9(client, cases, portal_request):
+    result = client.post("/api/solve", json=portal_request).get_json()
+    best = result["candidates"][0]
+    assert result["certain"], result["doubts"]
+    assert best["chunk"] == cases["portal_9"]["expect"]["chunk"]
+    assert (best["rotation"], best["mirror"]) == (180, True)
+    assert len(best["points"]) == len(portal_request["points"])
+    assert max(p["error"] for p in best["points"]) < 12
+    assert best["faces"]
+    # The overlay must cover the clicked blocks.
+    x = [corner[0] for face in best["faces"] for corner in face]
+    clicked = [p["pixel"][0] for p in portal_request["points"]]
+    assert min(x) < min(clicked) and max(x) > max(clicked)
+
+
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        ({"template": "../../truth"}, "template"),
+        ({"template": None}, "template"),
+        ({"xyz": [1, 2]}, "xyz"),
+        ({"xyz": [1, 2, "3"]}, "xyz"),
+        ({"facing": [1, float("nan")]}, "facing"),
+        ({"points": []}, "points"),
+        ({"points": [3]}, "point"),
+        ({"points": [{"block": [99, 0, 0], "pixel": [1, 1]}]}, "not in the template"),
+        ({"radius": [500]}, "search distance"),
+        ({"radius": [0.5]}, "search distance"),
+        ({"frame_height": [0]}, "frame height"),
+        ({"fov": [5]}, "FOV"),
+        ({"fov": "90"}, "fov"),
+    ],
+)
+def test_bad_input_gets_an_explanation(client, portal_request, change, message):
+    reply = client.post("/api/solve", json=portal_request | change)
+    assert reply.status_code == 400
+    assert message in reply.get_json()["error"]
+
+
+def test_a_given_fov_limits_the_search(client, portal_request):
+    for fov, certain in ((90, True), (70, False)):
+        request = portal_request | {"fov": [fov]}
+        result = client.post("/api/solve", json=request).get_json()
+        assert all(abs(c["fov"] - fov) <= 2.001 for c in result["candidates"])
+        assert result["certain"] == certain
+
+
+@pytest.fixture
+def outline_request(cases):
+    return {
+        **f3_of(cases["fov_block"]),
+        "centre": [960, 540],
+        "frame_height": [1080],
+        "corners": [c["pixel"] for c in cases["fov_block"]["world_corners"]],
+    }
+
+
+def test_calibrating_screenshot_05(client, cases, outline_request):
+    result = client.post("/api/calibrate", json=outline_request).get_json()
+    assert result["doubts"] == []
+    assert result["fov"] == pytest.approx(90, abs=1.5)
+    x, y, z = cases["fov_block"]["world_corners"][1]["world"]
+    assert result["block"] == [x, int(y), z]
+    assert len(result["outline"]) == 4
+
+
+@pytest.mark.parametrize("corners", [None, [], [[1, 2]] * 3, [[1, 2]] * 3 + [["a", 2]]])
+def test_bad_corners_get_an_explanation(client, outline_request, corners):
+    reply = client.post("/api/calibrate", json=outline_request | {"corners": corners})
+    assert reply.status_code == 400
+    assert "corner" in reply.get_json()["error"]
+
+
+def test_reading_the_f3_text(client, root, cases):
+    image = (root / "screenshots/10.png").read_bytes()
+    result = client.post("/api/read", data=image).get_json()
+    expected = f3_of(cases["portal_9"])
+    assert result["problems"] == []
+    assert result["xyz"] == pytest.approx(expected["xyz"], abs=0.002)
+    assert result["facing"] == expected["facing"]
+
+
+@pytest.mark.parametrize("data", [b"", b"not an image", b"\x89PNG\r\n\x1a\n broken"])
+def test_unreadable_image_gets_an_explanation(client, data):
+    reply = client.post("/api/read", data=data)
+    assert reply.status_code == 400
+    assert "image" in reply.get_json()["error"]
+
+
+def test_other_host_names_are_refused(client):
+    assert client.get("/", headers={"Host": "evil.example"}).status_code == 400

@@ -1,0 +1,243 @@
+"""Local web page: click blocks in a screenshot and get the structure's chunk.
+
+Run with `python3 -m locator.app`. A screenshot is sent here only to read its F3
+text, and is not stored.
+"""
+
+import argparse
+import math
+from pathlib import Path
+
+import numpy as np
+from flask import Flask, abort, jsonify, request
+from PIL import Image
+
+from .calibration import FOV_LIMITS, calibrate_from_outline
+from .camera import Camera, focal_to_fov
+from .f3 import read_f3
+from .nbt import load_template
+from .placement import load_spread, rules_for
+from .shapes import block_box, projected_faces, visible_blocks
+from .solver import solve
+
+DATA = Path(__file__).resolve().parent.parent / "data"
+
+# Structure name: its structure set, and the templates that can be fitted directly.
+STRUCTURES = {
+    "ruined_portal": ("ruined_portals", "*.nbt"),
+    "shipwreck": ("shipwrecks", "*.nbt"),
+    "pillager_outpost": ("pillager_outposts", "watchtower*.nbt"),
+    "village": ("villages", "**/town_centers/*.nbt"),
+}
+MAX_RADIUS = 32  # chunks; memory and time grow with the square of this
+MAX_POINTS = 100
+SHOWN_CANDIDATES = 5
+UNKNOWN_FOV = (60, 110)  # searched when the FOV is not given
+FOV_MARGIN = 2  # degrees around a given FOV
+MAX_IMAGE_BYTES = 50_000_000
+
+
+def list_templates(data):
+    """Template id (path below data/structure, no suffix) to structure name."""
+    root = data / "structure"
+    return {
+        path.relative_to(root).with_suffix("").as_posix(): structure
+        for structure, (_, pattern) in STRUCTURES.items()
+        for path in sorted((root / structure).glob(pattern))
+    }
+
+
+def _numbers(data, key, count):
+    values = data.get(key)
+    if (
+        not isinstance(values, list)
+        or len(values) != count
+        or any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in values)
+        or not all(math.isfinite(v) and abs(v) <= 1e8 for v in values)
+    ):
+        raise ValueError(f"{key} must be {count} number{'s' if count > 1 else ''}")
+    return values
+
+
+def _read_camera(body):
+    """The camera, and the full height of the uncropped frame."""
+    (frame_height,) = _numbers(body, "frame_height", 1)
+    if frame_height <= 0:
+        raise ValueError("frame height must be above 0")
+    camera = Camera.from_f3(
+        *_numbers(body, "xyz", 3),
+        *_numbers(body, "facing", 2),
+        centre=tuple(_numbers(body, "centre", 2)),
+    )
+    return camera, frame_height
+
+
+def _read_fov_range(body):
+    if body.get("fov") is None:
+        return UNKNOWN_FOV
+    (fov,) = _numbers(body, "fov", 1)
+    if not FOV_LIMITS[0] <= fov <= FOV_LIMITS[1]:
+        raise ValueError(f"FOV must be {FOV_LIMITS[0]} to {FOV_LIMITS[1]}")
+    return fov - FOV_MARGIN, fov + FOV_MARGIN
+
+
+def _json_object():
+    body = request.get_json()
+    if not isinstance(body, dict):
+        raise ValueError("expected a JSON object")
+    return body
+
+
+def _read_points(data, template):
+    points = data.get("points")
+    if not isinstance(points, list) or not 1 <= len(points) <= MAX_POINTS:
+        raise ValueError(f"points must be a list of 1 to {MAX_POINTS} items")
+    if not all(isinstance(point, dict) for point in points):
+        raise ValueError("each point must have a block and a pixel")
+    blocks = [tuple(_numbers(point, "block", 3)) for point in points]
+    for block in blocks:
+        if block not in template.blocks:
+            raise ValueError(f"block {block} is not in the template")
+    return blocks, [_numbers(point, "pixel", 2) for point in points]
+
+
+def _describe(candidate, camera, blocks, pixels, template, frame_height):
+    centres = np.array(blocks) + 0.5
+    projected = candidate.camera(camera).project(
+        candidate.world_points(centres), candidate.focal
+    )
+    placed = candidate.world_blocks(list(template.blocks))
+    return {
+        "chunk": candidate.chunk,
+        "rms": candidate.rms,
+        "fov": focal_to_fov(candidate.focal, frame_height),
+        "yaw_error": candidate.yaw_error,
+        "rotation": candidate.orientation.rotation * 90,
+        "mirror": candidate.orientation.mirror,
+        "lowest": placed.min(axis=0).tolist(),
+        "highest": placed.max(axis=0).tolist(),
+        "points": [
+            {"world": world, "pixel": pixel, "error": error}
+            for world, pixel, error in zip(
+                candidate.world_blocks(blocks).tolist(),
+                projected.tolist(),
+                np.linalg.norm(projected - np.array(pixels), axis=1).tolist(),
+            )
+        ],
+        "faces": np.round(projected_faces(camera, candidate, template), 1).tolist(),
+    }
+
+
+def create_app(data=DATA):
+    app = Flask(__name__)
+    app.config["MAX_CONTENT_LENGTH"] = 1_000_000
+    # Stops other websites from reaching this server under a name of their own.
+    app.config["TRUSTED_HOSTS"] = ["127.0.0.1", "localhost"]
+    app.json.sort_keys = False
+    templates = list_templates(data)
+
+    # Only listed templates are opened, so a request can't name any other file.
+    def open_template(name):
+        return load_template(data / "structure" / f"{name}.nbt")
+
+    @app.errorhandler(ValueError)
+    def bad_input(error):
+        return jsonify(error=str(error)), 400
+
+    @app.get("/")
+    def page():
+        return app.send_static_file("index.html")
+
+    @app.get("/api/templates")
+    def template_list():
+        return jsonify([{"id": i, "structure": s} for i, s in templates.items()])
+
+    @app.get("/api/template/<path:name>")
+    def template_blocks(name):
+        if name not in templates:
+            abort(404)
+        template = open_template(name)
+        return jsonify(
+            size=template.size,
+            can_mirror=rules_for(templates[name], template.size).can_mirror,
+            blocks=[
+                {"pos": block.pos, "name": block.name, "box": block_box(block)}
+                for block in visible_blocks(template)
+            ],
+        )
+
+    @app.post("/api/read")
+    def read_text():
+        request.max_content_length = MAX_IMAGE_BYTES
+        try:
+            image = Image.open(request.stream)
+            image.load()
+        except (OSError, SyntaxError, Image.DecompressionBombError) as error:
+            raise ValueError("the image could not be read") from error
+        reading = read_f3(image)
+        return jsonify(xyz=reading.xyz, facing=reading.facing, problems=reading.problems)
+
+    @app.post("/api/calibrate")
+    def calibrate():
+        body = _json_object()
+        camera, frame_height = _read_camera(body)
+        corners = body.get("corners")
+        if not isinstance(corners, list) or len(corners) != 4:
+            raise ValueError("corners must be a list of 4 pixels")
+        pixels = [_numbers({"corner": corner}, "corner", 2) for corner in corners]
+        fits, doubts = calibrate_from_outline(camera, pixels, frame_height)
+        if not fits:
+            return jsonify(doubts=doubts, fov=None)
+        best = fits[0]
+        return jsonify(
+            doubts=doubts,
+            fov=best.fov,
+            rms=best.rms,
+            block=best.block,
+            outline=camera.project(best.corners, best.focal).tolist(),
+        )
+
+    @app.post("/api/solve")
+    def solve_points():
+        body = _json_object()
+        name = body.get("template")
+        if not isinstance(name, str) or name not in templates:
+            raise ValueError("choose a template")
+        template = open_template(name)
+        blocks, pixels = _read_points(body, template)
+        camera, frame_height = _read_camera(body)
+        (radius,) = _numbers(body, "radius", 1)
+        if radius != int(radius) or not 1 <= radius <= MAX_RADIUS:
+            raise ValueError(f"search distance must be 1 to {MAX_RADIUS} chunks")
+
+        structure = templates[name]
+        solution = solve(
+            camera,
+            blocks,
+            pixels,
+            rules_for(structure, template.size),
+            load_spread(data / "structure_set" / f"{STRUCTURES[structure][0]}.json"),
+            frame_height=frame_height,
+            fov_range=_read_fov_range(body),
+            radius=int(radius),
+        )
+        return jsonify(
+            certain=solution.certain,
+            doubts=solution.doubts,
+            candidates=[
+                _describe(c, camera, blocks, pixels, template, frame_height)
+                for c in solution.candidates[:SHOWN_CANDIDATES]
+            ],
+        )
+
+    return app
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--port", type=int, default=5000)
+    create_app().run(host="127.0.0.1", port=parser.parse_args().port)
+
+
+if __name__ == "__main__":
+    main()
