@@ -195,6 +195,7 @@ def test_game_screenshots_without_the_true_template(cases, name):
     assert match_case(case, others, frame_height=1440).doubts
 
 
+@pytest.mark.needs_data
 def test_positions_of_thin_blocks_round_to_their_cell():
     template = load_template(DATA / "structure/shipwreck/sideways_full.nbt")
     found = blocks_by_type("shipwreck", template)["trapdoor"]

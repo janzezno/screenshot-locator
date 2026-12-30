@@ -1,3 +1,5 @@
+import json
+import subprocess
 import time
 from dataclasses import replace
 from threading import Thread
@@ -6,9 +8,13 @@ import numpy as np
 import pytest
 from conftest import private
 
+from locator import seed as seed_module
 from locator.app import create_app, list_templates
 from locator.placement import BUILT_IN_CODE
 from locator.seed import (
+    GIANT_PORTALS,
+    OCEAN_SHIPS,
+    PORTALS,
     Cancelled,
     Job,
     Random,
@@ -18,43 +24,73 @@ from locator.seed import (
     load_grid,
     load_town_centers,
     search_steps,
+    structure_seeds,
     typed_seed,
     variant_fits,
     world_seeds,
 )
 
+# Set name, spacing, separation and templates. The salts below are invented, so these
+# tests need none of Mojang's files.
 SETS = {
-    "ruined_portal": "ruined_portals",
-    "shipwreck": "shipwrecks",
-    "village": "villages",
-    "pillager_outpost": "pillager_outposts",
-    "igloo": "igloos",
-    "desert_pyramid": "desert_pyramids",
-    "jungle_temple": "jungle_temples",
-    "swamp_hut": "swamp_huts",
+    "ruined_portal": ("ruined_portals", 40, 15, PORTALS + GIANT_PORTALS),
+    "shipwreck": ("shipwrecks", 24, 4, sorted(set(OCEAN_SHIPS))),
+    "village": ("villages", 34, 8, []),
+    "pillager_outpost": ("pillager_outposts", 32, 8, ["watchtower"]),
+    "igloo": ("igloos", 32, 8, ["top"]),
+    "desert_pyramid": ("desert_pyramids", 32, 8, ["desert_pyramid"]),
+    "jungle_temple": ("jungle_temples", 32, 8, ["jungle_temple"]),
+    "swamp_hut": ("swamp_huts", 32, 8, ["swamp_hut"]),
 }
 WORLD = 1234567890123  # invented
 
 
 @pytest.fixture
-def plant(root):
+def data(tmp_path):
+    """A made-up data folder. The templates are empty: the seed search only uses their names."""
+    (tmp_path / "structure_set").mkdir()
+    for number, (structure, (file, spacing, separation, names)) in enumerate(SETS.items()):
+        placement = {
+            "type": "minecraft:random_spread",
+            "spacing": spacing,
+            "separation": separation,
+            "salt": 1_000_003 * (number + 1),
+        }
+        if structure == "pillager_outpost":
+            placement |= {"frequency": 0.2, "frequency_reduction_method": "legacy_type_1"}
+        (tmp_path / f"structure_set/{file}.json").write_text(json.dumps({"placement": placement}))
+        (tmp_path / "structure" / structure).mkdir(parents=True)
+        for name in names:
+            (tmp_path / "structure" / structure / f"{name}.nbt").touch()
+    pool = tmp_path / "template_pool/village/plains"
+    pool.mkdir(parents=True)
+    elements = [
+        {"weight": weight, "element": {"location": f"minecraft:village/plains/town_centers/{name}"}}
+        for name, weight in (("well", 50), ("square", 50), ("tree", 100), ("ruin", 4))
+    ]
+    (pool / "town_centers.json").write_text(json.dumps({"elements": elements}))
+    return tmp_path
+
+
+@pytest.fixture
+def plant(data):
     """Makes the sighting that a seed gives in one region of the grid."""
 
     def make(structure, region, seed=WORLD):
-        grid = load_grid(root / "data/structure_set" / f"{SETS[structure]}.json")
+        grid = load_grid(data / "structure_set" / f"{SETS[structure][0]}.json")
         random = Random([(region[0] * 341873128712 + region[1] * 132897987541 + grid.salt + seed) % 2**48])
         chunk = tuple(r * grid.spacing + int(random.int(grid.range)[0]) for r in region)
         centers = ()
         names = ["watchtower"]
         if structure == "village":
-            centers = tuple(load_town_centers(root / "data/template_pool/village/plains/town_centers.json"))
+            centers = tuple(load_town_centers(data / "template_pool/village/plains/town_centers.json"))
             names = sorted(set(centers))
         elif structure == "igloo":
             names = ["top"]
         elif structure in BUILT_IN_CODE:
             names = [structure]
         elif structure != "pillager_outpost":
-            names = [t.split("/")[-1] for t, s in list_templates(root / "data").items() if s == structure]
+            names = [t.split("/")[-1] for t, s in list_templates(data).items() if s == structure]
         for name in names:
             for rotation in range(4):
                 for mirror in (False, True) if structure in ("ruined_portal", *BUILT_IN_CODE) else (False,):
@@ -133,6 +169,51 @@ def test_progress_reaches_100(planted):
     assert job.percent == 100
 
 
+def test_seeds_with_line_breaks_in_them_arrive_whole(plant):
+    # Windows changes byte 10 in text output, and the search writes the seeds as bytes.
+    seed = 0x0A0A0A0A0A0A
+    regions = ((0, 0), (1, -2), (-3, 1), (2, 2))
+    assert seed in structure_seeds([plant("igloo", region, seed) for region in regions])
+
+
+@pytest.fixture
+def compilers(monkeypatch, tmp_path):
+    """Replaces the installed compilers: name to whether it knows -march=native."""
+
+    def install(known):
+        monkeypatch.setattr(seed_module, "BUILD", tmp_path / "build")
+
+        def run(command, **options):
+            if command[0] not in known:
+                raise FileNotFoundError
+            if "-march=native" in command and not known[command[0]]:
+                raise subprocess.CalledProcessError(1, command, stderr="unknown CPU")
+            if known[command[0]] is None:
+                raise subprocess.CalledProcessError(1, command, stderr="no stdio.h")
+            with open(command[-1], "w") as program:
+                program.write(command[0])
+
+        monkeypatch.setattr(subprocess, "run", run)
+
+    return install
+
+
+@pytest.mark.parametrize(
+    "known, used",
+    [({"gcc": True, "clang": True}, "gcc"), ({"clang": False}, "clang"), ({"gcc": None, "cc": True}, "cc")],
+)
+def test_any_compiler_that_works_is_used(compilers, known, used):
+    compilers(known)
+    assert seed_module._program().read_text() == used
+
+
+@pytest.mark.parametrize("known, message", [({}, "needs a C compiler"), ({"clang": None}, "no stdio.h")])
+def test_why_the_search_could_not_be_built(compilers, known, message):
+    compilers(known)
+    with pytest.raises(ValueError, match=message):
+        seed_module._program()
+
+
 def test_cancel_before_the_start(planted):
     job = Job()
     job.cancel()
@@ -150,10 +231,10 @@ def as_request(sighting):
     }
 
 
-def test_cancel_a_running_search(plant):
+def test_cancel_a_running_search(plant, data):
     # One shipwreck and portals: over ten seconds if it is not stopped.
     slow = [plant("shipwreck", (0, -2)), *(plant("ruined_portal", (i, 0)) for i in range(3))]
-    app = create_app()
+    app = create_app(data)
     replies = []
 
     def search():
@@ -231,8 +312,6 @@ def test_typed_seed(seed, typed):
 
 def test_real_screenshots_give_the_known_seed(root):
     """Nine structures in the user's own world; the answer stays in truth.json."""
-    import json
-
     truth = json.loads(private(root / "truth.json").read_text())
     structures = truth["seed_test"]["structures"]
     client = create_app().test_client()
@@ -259,7 +338,7 @@ GOOD = {"template": "shipwreck/with_mast", "chunk": [1, 1], "rotation": 90, "mir
         ({}, "need 3"),
     ],
 )
-def test_bad_requests(change, message):
-    reply = create_app().test_client().post("/api/seed", json={"structures": [GOOD | change]})
+def test_bad_requests(data, change, message):
+    reply = create_app(data).test_client().post("/api/seed", json={"structures": [GOOD | change]})
     assert reply.status_code == 400
     assert message in reply.get_json()["error"]

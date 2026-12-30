@@ -25,9 +25,16 @@ def f3_of(case):
     }
 
 
-def pytest_sessionstart(session):
+def pytest_configure(config):
+    config.addinivalue_line("markers", "needs_data: uses Mojang's files in data/")
+
+
+def pytest_collection_modifyitems(items):
     if not (ROOT / "data/structure_set").exists():
-        pytest.exit("data/ is missing: run python3 tools/get_data.py first", returncode=1)
+        skip = pytest.mark.skip(reason="data/ is missing: run tools/get_data.py")
+        for item in items:
+            if item.get_closest_marker("needs_data"):
+                item.add_marker(skip)
 
 
 def private(path):

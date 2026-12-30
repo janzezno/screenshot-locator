@@ -56,6 +56,7 @@ def test_village_bell(root, cases):
     assert bells == [tuple(case["points"][0]["block"])]
 
 
+@pytest.mark.needs_data
 def test_every_template_loads_with_blocks_inside_its_size(root):
     paths = sorted((root / "data/structure").rglob("*.nbt"))
     assert paths

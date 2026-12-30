@@ -9,8 +9,10 @@ import json
 import math
 import os
 import subprocess
+import sys
 import tempfile
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
@@ -32,6 +34,7 @@ MAX_STRUCTURES = 40
 MAX_CHANCE_SEEDS = 3e6  # memory; three portals or villages stay below this
 MAX_STEPS = 5e12  # about 5 minutes on 10 threads
 MIN_PROBABILITY = 0.99
+PARTS_PER_PROCESS = 4  # so that a slow core leaves its work to the others
 # Guesses, on the careful side: how often all chunks are right, and how often the
 # template and rotation read from a screenshot are right.
 CHUNKS_RIGHT = 0.95
@@ -247,23 +250,31 @@ class Job:
     def __init__(self):
         self.percent = 0  # never goes down
         self.cancelled = False
-        self._run = None
-        self._lock = Lock()  # so that a cancel can't slip in while the search starts
+        self._parts = []  # percentage of each part of the work
+        self._runs = []
+        self._lock = Lock()  # so that a cancel can't slip in while a process starts
+
+    def split(self, parts):
+        self._parts = [0] * parts
+
+    def report(self, part, percent):
+        with self._lock:
+            self._parts[part] = percent
+            self.percent = sum(self._parts) // len(self._parts)
 
     def start(self, command, output):
         with self._lock:
             if self.cancelled:
                 raise Cancelled
-            self._run = subprocess.Popen(
-                command, stdout=output, stderr=subprocess.PIPE, text=True
-            )
-            return self._run
+            run = subprocess.Popen(command, stdout=output, stderr=subprocess.PIPE, text=True)
+            self._runs.append(run)
+            return run
 
     def cancel(self):
         with self._lock:
             self.cancelled = True
-            if self._run:
-                self._run.kill()  # does nothing if it has already ended
+            for run in self._runs:
+                run.kill()  # does nothing if it has already ended
 
 
 def _odd_part(number):
@@ -307,19 +318,27 @@ def _chance_seeds(sightings):
 
 def _program():
     """Path of the compiled search, built when the source is newer."""
-    program = BUILD / "crack"
+    program = BUILD / ("crack.exe" if sys.platform == "win32" else "crack")
     if program.exists() and program.stat().st_mtime >= SOURCE.stat().st_mtime:
         return program
     BUILD.mkdir(exist_ok=True)
+    problem = "the seed search needs a C compiler: gcc or clang"
     with tempfile.TemporaryDirectory(dir=BUILD) as folder:
-        built = Path(folder) / "crack"
-        command = ["gcc", "-O3", "-march=native", "-fopenmp", str(SOURCE), "-o", str(built)]
-        try:
-            subprocess.run(command, check=True, capture_output=True)
-        except FileNotFoundError as error:
-            raise ValueError("the seed search needs the C compiler gcc") from error
-        built.replace(program)
-    return program
+        built = Path(folder) / program.name
+        for compiler in ("gcc", "clang", "cc"):
+            # Not every compiler knows "native", and it only makes the search faster.
+            for options in (["-O3", "-march=native"], ["-O3"]):
+                command = [compiler, *options, str(SOURCE), "-o", str(built)]
+                try:
+                    subprocess.run(command, check=True, capture_output=True, text=True, errors="replace")
+                except FileNotFoundError:
+                    break
+                except subprocess.CalledProcessError as error:
+                    problem = f"{compiler} could not build the seed search: {error.stderr.strip()}"
+                else:
+                    built.replace(program)
+                    return program
+    raise ValueError(problem)
 
 
 def structure_seeds(sightings, job=None):
@@ -327,26 +346,34 @@ def structure_seeds(sightings, job=None):
     job = job or Job()
     # The first two are tested in the fast loop, so they should rule out the most.
     ordered = sorted(sightings, key=lambda s: -_odd_part(s.grid.range))
-    threads = max(1, (os.cpu_count() or 1) - 2)  # leaves the computer usable
-    arguments = [str(threads)]
+    arguments = []
     for s in ordered:
         offset = (c % s.grid.spacing for c in s.chunk)
         arguments += map(str, (_region_add(s), s.grid.range, *offset))
-    # The seeds go to a file, so that a full pipe can't block the search while only
-    # the progress is being read.
-    with tempfile.TemporaryFile() as found:
-        command = [_program(), *arguments]
-        with job.start(command, found) as run:
-            for line in run.stderr:
-                if line.strip().isdigit():
-                    # Threads can print slightly out of order.
-                    job.percent = max(job.percent, int(line))
-        if job.cancelled:
-            raise Cancelled
-        if run.returncode:
-            raise subprocess.CalledProcessError(run.returncode, command)
-        found.seek(0)
-        output = found.read()
+    program = _program()
+    processes = max(1, (os.cpu_count() or 1) - 2)  # leaves the computer usable
+    parts = processes * PARTS_PER_PROCESS
+    job.split(parts)
+
+    def search(part):
+        # The seeds go to a file, so that a full pipe can't block the search while only
+        # the progress is being read.
+        with tempfile.TemporaryFile() as found:
+            command = [program, str(part), str(parts), *arguments]
+            with job.start(command, found) as run:
+                for line in run.stderr:
+                    if line.strip().isdigit():
+                        job.report(part, int(line))
+            if job.cancelled:
+                raise Cancelled
+            if run.returncode:
+                raise subprocess.CalledProcessError(run.returncode, command)
+            job.report(part, 100)
+            found.seek(0)
+            return found.read()
+
+    with ThreadPoolExecutor(processes) as pool:
+        output = b"".join(pool.map(search, range(parts)))
     seeds = np.sort(np.frombuffer(output, dtype=np.uint64))
     for s in sightings:
         seeds = seeds[chunk_fits(s, seeds)]  # also applies the outpost's 1 in 5 rule

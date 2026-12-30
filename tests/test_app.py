@@ -31,6 +31,7 @@ def portal_request(cases):
     }
 
 
+@pytest.mark.needs_data
 def test_page_and_template_list(client):
     assert client.get("/").status_code == 200
     templates = client.get("/api/templates").get_json()
@@ -47,6 +48,7 @@ def test_page_and_template_list(client):
     assert PORTAL in [t["id"] for t in templates]
 
 
+@pytest.mark.needs_data
 def test_every_listed_template_can_be_opened(client):
     for template in client.get("/api/templates").get_json():
         reply = client.get(f"/api/template/{template['id']}")
@@ -112,6 +114,7 @@ OUTSIDE = {  # blocks on the front and the right, seen from the front
 @pytest.mark.parametrize("other_side", [False, True])
 @pytest.mark.parametrize("turn", range(4))
 @pytest.mark.parametrize("structure", OUTSIDE)
+@pytest.mark.needs_data
 def test_solving_hut_and_temple(client, structure, turn, other_side):
     # Invented views, in all four directions. test_solver.py has the real screenshots.
     template = load_template(DATA / f"structure/{structure}/{structure}.nbt")
@@ -143,6 +146,7 @@ def test_solving_hut_and_temple(client, structure, turn, other_side):
     assert (best["rotation"], best["mirror"]) == (orientation.rotation * 90, orientation.mirror)
 
 
+@pytest.mark.needs_data
 def test_blocks_that_show_the_side():
     # The hut's front has a fence in its left window only.
     template = load_template(DATA / "structure/swamp_hut/swamp_hut.nbt")
@@ -150,6 +154,7 @@ def test_blocks_that_show_the_side():
     assert not _same_on_other_side([(1, 0, 2), (2, 3, 2)], template)
 
 
+@pytest.mark.needs_data
 def test_only_what_looks_mirrored_can_be_mirrored(client):
     shown = {
         s: client.get(f"/api/template/{s}/{s}").get_json()["can_mirror"]
@@ -200,6 +205,7 @@ def match_request(portal_request):
     return portal_request | {"structure": "ruined_portal", "points": points}
 
 
+@pytest.mark.needs_data
 def test_every_structure_has_block_types(client):
     for structure in ("ruined_portal", "shipwreck", "pillager_outpost", "village"):
         assert "chest" in client.get(f"/api/types/{structure}").get_json() or (
@@ -401,6 +407,7 @@ def test_bad_check_input_gets_an_explanation(client, portal_request, change, mes
 
 
 @pytest.mark.parametrize("other_side", [False, True])
+@pytest.mark.needs_data
 def test_solving_the_temple_from_faces_and_corners(client, other_side):
     template = load_template(DATA / "structure/jungle_temple/jungle_temple.nbt")
     width = template.size[0]

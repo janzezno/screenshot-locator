@@ -99,6 +99,7 @@ def test_known_structures_pass_their_spacing_check(root, cases):
         assert spread.allows(*cases[case]["expect"]["chunk"]), case
 
 
+@pytest.mark.needs_data
 def test_other_placement_types_are_rejected(root):
     with pytest.raises(ValueError):
         load_spread(root / "data/structure_set/strongholds.json")

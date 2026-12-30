@@ -12,10 +12,10 @@ It runs as a web page on your own computer. Screenshots are not uploaded anywher
 
 You need:
 
-- Python 3.14 (older versions are not tested)
-- Linux. Windows and macOS should work too, except for the seed search, but are not tested
+- Python 3.12 or newer
+- Linux. Windows and macOS should work too, but have not been tried with a real game
 - Minecraft Java 26.1 or newer, installed by the official launcher
-- `gcc`, only for the seed search
+- A C compiler, only for the seed search: `gcc` or `clang`
 
 ```sh
 git clone https://github.com/janzezno/screenshot-locator.git
@@ -69,7 +69,7 @@ Please don't use this to find players on a live stream, or on servers whose rule
 .venv/bin/python -m pytest
 ```
 
-Tests with real screenshots are skipped, because the screenshots and their coordinates are not published.
+Tests with real screenshots are skipped, because the screenshots and their coordinates are not published. Without `data/`, the tests that need Mojang's files are skipped too.
 
 ## License
 
