@@ -4,114 +4,227 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Screenshot Locator</title>
-<link rel="icon" href="data:,">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke-width='3' stroke-linejoin='round'%3E%3Cpath stroke='%235ae6ff' d='M16 3 28 9.5v13L16 29 4 22.5v-13zM4 9.5 16 16l12-6.5M16 16v13'/%3E%3Cpath stroke='%23ffb62e' stroke-width='4' d='M16 9v14M9 16h14'/%3E%3C/svg%3E">
 <style>
   :root {
     color-scheme: dark;
-    --back: #17191c; --panel: #202327; --field: #2b2f34; --line: #3b4046;
-    --text: #e8eaec; --dim: #a4abb3; --accent: #ffb62e; --good: #6fd08c; --bad: #ff8d7a;
+    --back: #111316; --panel: #1d2024; --field: #282c31; --raised: #32373d; --line: #3a3f46;
+    --text: #eceef0; --dim: #a9b0b8; --accent: #ffb62e; --good: #6fd08c; --bad: #ff8d7a;
+    --overlay: #5ae6ff;                    /* the solved structure, as drawn on the screenshot */
+    scrollbar-color: #4b525a transparent;
   }
   * { box-sizing: border-box; }
+  ::selection { background: var(--accent); color: #1c1400; }
   body {
     margin: 0; height: 100vh; display: grid; grid-template-columns: 1fr 400px;
     background: var(--back); color: var(--text); font: 14px/1.45 system-ui, sans-serif;
+    accent-color: var(--accent); caret-color: var(--accent);
   }
-  main { display: grid; grid-template-rows: auto 1fr auto; min-width: 0; min-height: 0; }
-  aside { overflow-y: auto; background: var(--panel); border-left: 1px solid var(--line); }
-  section { padding: 14px 16px; border-bottom: 1px solid var(--line); }
-  #setup { display: flex; flex-wrap: wrap; gap: 4px 20px; padding: 10px 16px; background: var(--panel); }
+  main { display: grid; grid-template-rows: auto minmax(240px, 1fr) auto; min-width: 0; min-height: 0; overflow-y: auto; }
+  aside { overflow-y: auto; scrollbar-width: thin; background: var(--panel); border-left: 1px solid var(--line); }
+  section { padding: 16px; border-bottom: 1px solid var(--line); }
+  h2 { margin: 0 0 8px; font-size: 16px; line-height: 1.3; font-weight: 650; }
+  [hidden] { display: none !important; }
+
+  /* Controls */
+  label { display: block; margin-top: 10px; color: var(--dim); font-size: 13px; }
+  label.inline { display: flex; align-items: center; gap: 8px; }
+  input:not([type=checkbox], [type=radio], [type=range]), select, button {
+    width: 100%; height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--field); color: var(--text); font: inherit; font-variant-numeric: tabular-nums;
+  }
+  label > input:not([type=checkbox], [type=radio], [type=range]) { margin-top: 4px; font-size: 14px; }
+  ::placeholder { color: #949ca5; opacity: 1; }
+  input[type=checkbox], input[type=radio] { margin: 0; }
+  input[type=range] { width: 100%; }
+  button, select, .choice label { cursor: pointer; transition: background-color .15s, border-color .15s, color .15s; }
+  button:hover:enabled, select:hover, .choice label:hover { background: var(--raised); border-color: #555c65; }
+  button:active:enabled { background: var(--field); }
+  button:disabled { cursor: default; background: transparent; color: #8b929a; }
+  button.main { font-weight: 650; }
+  button.main:enabled { background: var(--accent); border-color: var(--accent); color: #1c1400; }
+  button.main:hover:enabled { background: #ffc658; border-color: #ffc658; }
+  button.main:active:enabled { background: #eda41c; }
+  button.small { width: auto; height: 26px; padding: 0 10px; font-size: 13px; }
+  button.remove {
+    flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0;
+    border-color: transparent; background: none; color: var(--dim);
+  }
+  button.remove:hover { background: var(--raised); border-color: transparent; color: var(--bad); }
+  :focus-visible, .choice label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .row { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
+  .actions { margin-top: 8px; }
+  .hint { margin: 6px 0 0; color: var(--dim); font-size: 13px; }
+  .step { margin: 0 0 8px; }
+  .bad { color: var(--bad); }
+  .good { color: var(--good); }
+  summary { color: var(--dim); font-size: 13px; cursor: pointer; }
+  summary:hover { color: var(--text); }
+
+  /* Checkboxes and radio buttons that look like buttons */
+  .choice { display: flex; flex-wrap: wrap; gap: 6px; }
+  .choice label {
+    position: relative; display: flex; align-items: center; justify-content: center; height: 34px; margin: 0;
+    padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: var(--text);
+  }
+  .choice label input { position: absolute; opacity: 0; pointer-events: none; }
+  .choice label:has(:checked), #types button[aria-pressed=true] {
+    border-color: var(--accent); background: #40341c; color: #ffd68a;
+  }
+
+  /* Camera values */
+  #setup { display: flex; flex-wrap: wrap; gap: 10px 20px; padding: 12px 16px; background: var(--panel); }
   #setup label { margin-top: 0; }
-  #setup > label { width: 230px; }
-  #setup .wide { flex: 1 1 320px; }
-  #setup details { flex-basis: 100%; }
-  #setup summary { margin-top: 0; }
-  h2 { margin: 0 0 8px; font-size: 14px; }
+  #setup > label { flex: 0 0 170px; }
+  #setup .position { flex: 1 1 384px; }
+  #setup .fov { flex: 1 1 396px; }
+  .position .row { grid-auto-columns: auto; grid-template-columns: 1.65fr 1fr; align-items: end; }
+  .fov > .choice { margin-top: 4px; }
+  .fov #fov { width: 56px; }
+  #measure { width: 78px; }
+  #file { padding: 3px; color: var(--dim); font-size: 13px; }
+  #file::file-selector-button {
+    height: 26px; margin-right: 8px; padding: 0 10px; border: 0; border-radius: 4px;
+    background: var(--raised); color: var(--text); font: inherit; cursor: pointer;
+  }
+  #cropped { flex-basis: 100%; }
+  #cropped .row { margin-top: 8px; align-items: end; max-width: 640px; }
+
+  /* Screenshot */
   canvas { display: block; width: 100%; touch-action: none; }
   #shotBox { position: relative; min-height: 0; overflow: hidden; }
   #shot { height: 100%; cursor: crosshair; }
   #empty {
-    position: absolute; inset: 0; display: grid; place-content: center; gap: 10px;
+    position: absolute; inset: 16px; display: grid; place-content: center; justify-items: center; gap: 6px;
+    border: 1px dashed #4b525a; border-radius: 10px; padding: 16px;
     text-align: center; color: var(--dim); pointer-events: none;
   }
-  #fit { position: absolute; left: 10px; bottom: 10px; width: auto; }
-  #matched { position: sticky; bottom: 0; background: var(--panel); border-top: 1px solid var(--line); }
-  #points { max-height: 130px; overflow-y: auto; }
-  #model { height: 300px; background: var(--back); border-radius: 4px; cursor: pointer; }
-  label { display: block; margin-top: 8px; color: var(--dim); }
-  label.inline { display: flex; align-items: center; gap: 6px; }
-  input:not([type=checkbox], [type=range]), select, button {
-    width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px;
-    background: var(--field); color: var(--text); font: inherit;
+  #empty svg { width: 104px; margin-bottom: 10px; }
+  #empty strong { color: var(--text); font-size: 20px; font-weight: 650; line-height: 1.3; }
+  #empty button { width: auto; margin-top: 12px; padding: 0 18px; pointer-events: auto; }
+  #shotBox::after {
+    content: ""; position: absolute; inset: 0; border: 2px solid var(--accent); background: rgb(255 182 46 / .08);
+    opacity: 0; pointer-events: none; transition: opacity .15s;
   }
-  input[type=range] { width: 100%; accent-color: var(--accent); }
-  button { cursor: pointer; }
-  button:hover:enabled { border-color: var(--dim); }
-  button:disabled { cursor: default; opacity: .5; }
-  button.main { background: var(--accent); border-color: var(--accent); color: #1c1400; font-weight: 600; }
-  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .row { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
-  .hint { margin: 6px 0 0; color: var(--dim); }
-  .bad { color: var(--bad); }
-  .good { color: var(--good); }
-  summary { margin-top: 10px; color: var(--dim); cursor: pointer; }
-  #effects { display: flex; flex-wrap: wrap; gap: 0 14px; }
-  #types { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .dropping #shotBox::after { opacity: 1; }
+  #shot:focus-visible, #model:focus-visible { outline-offset: -2px; }
+  #zoom {
+    position: absolute; left: 12px; bottom: 12px; display: flex; align-items: center; gap: 4px; padding: 4px;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--panel); box-shadow: 0 2px 8px rgb(0 0 0 / .5);
+  }
+  #zoom button { width: auto; }
+  #zoom .icon { display: grid; place-items: center; width: 34px; padding: 0; }
+  #zoom .hint { margin: 0 8px 0 6px; }
+
+  /* Structure */
+  #types { margin-top: 8px; }
   #types button { width: auto; }
-  #types button[aria-pressed=true] { background: #fff; color: #000; }
-  [hidden] { display: none !important; }
-  #spots { display: flex; flex-wrap: wrap; gap: 0 14px; margin-top: 8px; color: var(--dim); }
-  #spots label { margin-top: 0; }
-  #blockName { min-height: 1.45em; margin: 6px 0 0; }
+  #types button::first-letter, .what b::first-letter { text-transform: uppercase; }
+  #spotsText { margin: 12px 0 4px; }
+  #spots { display: grid; grid-template-columns: repeat(3, 1fr); }
+  #modelView { position: relative; margin-top: 8px; }
+  #model { height: clamp(200px, 100vh - 400px, 290px); background: var(--back); border-radius: 6px; cursor: pointer; }
+  /* On the view itself, so that it is seen wherever the sidebar is scrolled to. */
+  #blockName {
+    position: absolute; inset: auto 0 0; margin: 0; padding: 4px 10px; border-radius: 0 0 6px 6px;
+    background: rgb(17 19 22 / .88); pointer-events: none;
+  }
+  #blockName.bad { color: var(--bad); }
+
+  /* Lists of clicks and of found structures */
+  #matched { border-bottom: 0; }
+  #solveBar {
+    position: sticky; bottom: 0; z-index: 1; padding: 12px 16px; background: var(--panel);
+    border: solid var(--line); border-width: 1px 0;
+  }
+  #solveBar .row { grid-auto-columns: auto; grid-template-columns: 1fr; }
+  #undo { width: auto; padding: 0 16px; }
+  #lost { margin: 0 0 8px; }
+  #lost:empty { display: none; }
   ol { margin: 0; padding: 0; list-style: none; }
-  #points li { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
-  #found li { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
-  #found .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  #found button { width: auto; padding: 1px 8px; }
-  #seedProgress { margin-top: 8px; }
-  #seedProgress progress { width: 100%; accent-color: var(--accent); }
+  li { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
+  li + li { border-top: 1px solid #2b2f34; }
+  .number {
+    flex: none; min-width: 22px; padding: 0 4px; border-radius: 4px; background: var(--accent); color: #1c1400;
+    font-size: 13px; font-weight: 650; line-height: 22px; text-align: center; font-variant-numeric: tabular-nums;
+  }
+  .number.off { background: var(--bad); }
+  .what { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
+  .what b { display: block; font-weight: 500; }
+  .what span { display: block; color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .what .bad { color: var(--bad); font-style: normal; }
+  #error { margin: 0 0 8px; }
+  #error:empty { display: none; }
+
+  /* Answer */
+  #result {
+    display: flex; flex-wrap: wrap; gap: 12px 32px; max-height: 45vh; overflow-y: auto; padding: 14px 16px;
+    background: var(--panel); border-top: 1px solid var(--line);
+  }
+  #result p { margin: 0 0 8px; max-width: 70ch; }
+  #result > .text { flex: 1 1 210px; min-width: 0; }
+  #result > .table { flex: 0 1 auto; min-width: 0; overflow-x: auto; }
+  #result .text button { width: auto; }
+  #answer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 24px; font-weight: 650; line-height: 1.25; font-variant-numeric: tabular-nums; }
+  #answer span { padding: 2px 10px; border-radius: 6px; font-size: 14px; }
+  #answer .good { background: #1f3a29; }
+  #answer .bad { background: #452722; }
+  table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { height: 31px; padding: 0 20px 0 0; text-align: left; font-weight: 400; white-space: nowrap; }
+  th { height: 24px; color: var(--dim); font-size: 13px; }
+  th:last-child, td:last-child { padding-right: 0; }
+  tr.shown td { color: var(--overlay); }
+
+  /* World seed */
+  .title { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+  .title h2 { margin: 0; }
+  #clearFound { border-color: transparent; background: none; color: var(--dim); }
+  #clearFound:hover:enabled { background: var(--raised); color: var(--text); }
+  #foundRemoved { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0 0; }
+  #seedProgress { margin-top: 10px; }
+  #seedProgress progress { width: 100%; }
   #seedProgress div { display: flex; align-items: center; justify-content: space-between; }
-  #seedProgress button { width: auto; padding: 1px 8px; }
   #seedProgress p { margin: 0; font-variant-numeric: tabular-nums; }
   #seedResult p { margin: 8px 0 0; overflow-wrap: anywhere; }
-  #seedResult .seed { font-size: 18px; font-weight: 600; user-select: all; }
-  #points .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  #points button { width: auto; padding: 1px 8px; }
-  #result { max-height: 45vh; overflow-y: auto; padding: 12px 16px; background: var(--panel); border-top: 1px solid var(--line); }
-  #result p { margin: 0 0 6px; }
-  #answer { font-size: 18px; font-weight: 600; }
-  table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
-  th, td { padding: 3px 18px 3px 0; text-align: left; font-weight: 400; white-space: nowrap; }
-  th { color: var(--dim); }
-  td button { width: auto; padding: 1px 8px; }
-  tr.shown td { color: var(--accent); }
+  #seedResult .seed { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; user-select: all; }
+
+  @media (max-width: 1150px) { body { grid-template-columns: 1fr 350px; } }
   @media (max-width: 860px) {
-    body { height: auto; grid-template-columns: 1fr; }
+    body { height: auto; grid-template-columns: minmax(0, 1fr); }
+    main { overflow: visible; }
     #shotBox { height: 60vh; }
-    aside { border-left: 0; }
+    #setup > * { flex: 1 1 100% !important; min-width: 0; }
+    #cropped .row { grid-auto-flow: row; grid-template-columns: 1fr 1fr; }
+    #solveBar { position: static; }
+    #model { height: 290px; }
+    #result { max-height: none; }
+    #result > .table { flex-basis: 100%; }
+    aside { border-left: 0; border-top: 1px solid var(--line); }
   }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
 <main>
   <section id="setup">
     <label>Screenshot <input type="file" id="file" accept="image/*"></label>
-    <div class="wide">
+    <div class="position">
       <div class="row">
         <label>XYZ from F3 <input id="xyz" placeholder="12.345 / 64.00000 / -67.890" autocomplete="off"></label>
-        <label>Facing, the two numbers <input id="facing" placeholder="-45.0 / 12.5" autocomplete="off"></label>
+        <label>Facing, two numbers <input id="facing" placeholder="-45.0 / 12.5" autocomplete="off"></label>
       </div>
       <p id="f3Text" class="hint" aria-live="polite">Both are read from the screenshot if the F3 text is visible.</p>
     </div>
-    <div class="wide">
+    <div class="fov">
       <label for="fov">FOV from the game settings, leave empty if unknown</label>
-      <div class="row">
+      <div class="choice">
         <input id="fov" inputmode="decimal" autocomplete="off">
         <button id="measure">Measure</button>
-      </div>
-      <div id="effects" role="group" aria-label="What the player was doing, which changes the FOV">
-        <label class="inline"><input type="checkbox" value="underwater"> Underwater</label>
-        <label class="inline"><input type="checkbox" value="flying"> Flying</label>
-        <label class="inline"><input type="checkbox" value="sprinting"> Sprinting</label>
+        <div id="effects" class="choice" role="group" aria-label="What the player was doing, which changes the FOV">
+          <label><input type="checkbox" value="underwater">Underwater</label>
+          <label><input type="checkbox" value="flying">Flying</label>
+          <label><input type="checkbox" value="sprinting">Sprinting</label>
+        </div>
       </div>
       <p id="fovText" class="hint" aria-live="polite">Measure needs a block with the black outline in the same screenshot.</p>
     </div>
@@ -127,9 +240,26 @@
     </details>
   </section>
   <div id="shotBox">
-    <canvas id="shot" aria-label="Screenshot. Click a block."></canvas>
-    <button id="fit" hidden>Whole picture</button>
-    <div id="empty"><strong>Drop, paste or choose a screenshot</strong><span>It stays on this computer.</span></div>
+    <canvas id="shot" tabindex="0" role="application" aria-label="Screenshot. Arrow keys move the crosshair, with Shift in small steps. Enter clicks, plus and minus zoom, 0 shows the whole picture."></canvas>
+    <div id="zoom" role="group" aria-label="Zoom" hidden>
+      <button id="zoomOut" class="icon" aria-label="Zoom out" title="Zoom out"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M2 7h10"/></svg></button>
+      <button id="zoomIn" class="icon" aria-label="Zoom in" title="Zoom in"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M2 7h10M7 2v10"/></svg></button>
+      <button id="fit" hidden>Whole picture</button>
+      <span id="shotHint" class="hint"></span>
+    </div>
+    <div id="empty">
+      <svg viewBox="0 0 104 104" fill="none" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+        <g stroke="#5ae6ff" stroke-width="1.5">
+          <path fill="#5ae6ff" fill-opacity=".06" d="M52 8 92 30v44L52 96 12 74V30z"/>
+          <path d="M12 30l40 22 40-22M52 52v44M32 19l40 22v44M72 19 32 41v44M12 52l40 22 40-22"/>
+        </g>
+        <path stroke="#ffb62e" stroke-width="2.5" d="M32 34v14M25 41h14M72 78v14M65 85h14M92 23v14M85 30h14"/>
+      </svg>
+      <strong>Drop, paste or choose a screenshot</strong>
+      <span>With the F3 text visible, the position is read for you.</span>
+      <span>It stays on this computer.</span>
+      <button id="choose" class="main">Choose screenshot</button>
+    </div>
   </div>
   <div id="result" aria-live="polite" hidden></div>
 </main>
@@ -138,16 +268,18 @@
   <section>
     <h2>Structure</h2>
     <select id="template" aria-label="Structure template"></select>
-    <div id="types" role="group" aria-label="Block types" hidden></div>
+    <div id="types" class="choice" role="group" aria-label="Block types" hidden></div>
     <div id="modelBox">
-    <div id="spots" role="radiogroup" aria-label="What your clicks point at">
-      <span>Clicks point at the</span>
-      <label class="inline"><input type="radio" name="spot" value="middle" checked> middle</label>
-      <label class="inline"><input type="radio" name="spot" value="face"> face</label>
-      <label class="inline"><input type="radio" name="spot" value="corner"> corner</label>
+    <p id="spotsText" class="hint">Clicks point at the</p>
+    <div id="spots" class="choice" role="radiogroup" aria-label="What your clicks point at">
+      <label><input type="radio" name="spot" value="middle" checked>Middle</label>
+      <label><input type="radio" name="spot" value="face">Face</label>
+      <label><input type="radio" name="spot" value="corner">Corner</label>
     </div>
-    <canvas id="model" style="margin-top:8px" aria-label="3D view of the structure. Click a block."></canvas>
-    <p id="blockName" class="hint"></p>
+    <div id="modelView">
+      <canvas id="model" tabindex="0" role="application" aria-label="3D view of the structure. Arrow keys move the crosshair, with Shift in small steps. W, A, S and D turn the view, Enter picks a block, plus and minus zoom."></canvas>
+      <p id="blockName" class="hint" aria-live="polite"></p>
+    </div>
     <label>Show layers up to <span id="layerText"></span><input type="range" id="layer" min="0" value="0"></label>
     <label class="inline" id="mirrorBox"><input type="checkbox" id="mirror"> Mirror this view (the game mirrors some structures)</label>
     </div>
@@ -155,30 +287,38 @@
 
   <section id="matched">
     <h2>Matched blocks</h2>
-    <p id="step" class="hint" style="margin:0 0 6px"></p>
     <ol id="points"></ol>
-    <button id="solve" class="main" style="margin-top:8px">Solve</button>
-    <div class="row" style="margin-top:8px">
+    <div class="row actions">
       <button id="saveClicks">Save clicks</button>
       <button id="loadClicks">Load clicks</button>
     </div>
     <input type="file" id="clicksFile" accept=".json" aria-label="Saved clicks" hidden>
-    <p id="error" class="bad" role="alert" style="margin:6px 0 0"></p>
   </section>
 
-  <section id="seedBox">
-    <h2>World seed</h2>
-    <p id="seedStep" class="hint" style="margin:0 0 6px"></p>
-    <ol id="found"></ol>
-    <div class="row" style="margin-top:8px">
-      <button id="findSeed" class="main">Find seed</button>
-      <button id="clearFound">Clear list</button>
+  <div id="solveBar">
+    <p id="lost" class="hint" role="status"></p>
+    <p id="step" class="step" role="status"></p>
+    <p id="error" class="bad" role="alert"></p>
+    <div class="row">
+      <button id="solve" class="main">Solve</button>
+      <button id="undo" disabled>Undo</button>
     </div>
+  </div>
+
+  <section id="seedBox">
+    <div class="title">
+      <h2>World seed</h2>
+      <button id="clearFound" class="small">Clear list</button>
+    </div>
+    <p id="seedStep" class="hint step"></p>
+    <ol id="found"></ol>
+    <div id="foundRemoved" role="status" hidden><span class="hint"></span><button id="undoFound" class="small">Undo</button></div>
+    <button id="findSeed" class="main actions">Find seed</button>
     <div id="seedProgress" hidden>
       <progress max="100" value="0" aria-label="Seed search progress"></progress>
       <div>
         <p class="hint"></p>
-        <button id="cancelSeed">Cancel</button>
+        <button id="cancelSeed" class="small">Cancel</button>
       </div>
     </div>
     <div id="seedResult" aria-live="polite"></div>
@@ -207,6 +347,8 @@ let view = { scale: 1, x: 0, y: 0 };       // screenshot pixel to canvas positio
 let fitted = true;                         // false once the user zooms or pans
 let templateMatched = false;               // the matcher chose the template, not the user
 let model = null;                          // reply of /api/template
+let loadedTemplate = null;                 // {id, reply} of the template or the types on screen
+let templateNumber = 0;                    // a reply to an older request is ignored
 let orbit = { yaw: 150, pitch: 25, zoom: 1 };
 let cells = [];                            // drawn blocks with their polygons, far to near
 let hovered = null;                        // {block, spot}; the spot is null if it can't be used
@@ -273,6 +415,48 @@ function onPointer(canvas, { click, drag, move, leave, grab }) {
   canvas.addEventListener("pointerleave", () => leave?.());
 }
 
+// Keyboard control: a crosshair takes the place of the pointer. Its position is
+// relative to the canvas, or null while the mouse is in use.
+const aims = { shot: null, model: null };
+const aimOf = canvas => document.activeElement === canvas ? aims[canvas.id] : null;
+const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+
+// `past` gets the part of a step that would leave the canvas.
+function onKeys(canvas, { click, aimed, zoom, past, other }) {
+  const middle = () => [canvas.clientWidth / 2, canvas.clientHeight / 2];
+  canvas.addEventListener("pointerdown", () => { aims[canvas.id] = null; aimed(null); });
+  canvas.addEventListener("focus", () => {
+    if (canvas.matches(":focus-visible")) aimed(aims[canvas.id] ??= middle());
+  });
+  canvas.addEventListener("blur", () => aimed(null));
+  canvas.addEventListener("keydown", e => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const aim = aims[canvas.id] ??= middle(), arrow = ARROWS[e.key];
+    if (arrow) {
+      const wanted = aim.map((v, i) => v + arrow[i] * (e.shiftKey ? 1 : 10));
+      const kept = [canvas.clientWidth, canvas.clientHeight].map((size, i) => Math.min(size - 1, Math.max(0, wanted[i])));
+      past?.(wanted[0] - kept[0], wanted[1] - kept[1]);
+      aims[canvas.id] = kept;
+    } else if (e.key === "Enter" || e.key === " ") {
+      if (!e.repeat) click(aim);
+    } else if (e.key === "+" || e.key === "=") zoom(1.25, aim);
+    else if (e.key === "-") zoom(0.8, aim);
+    else if (!other?.(e)) return;
+    e.preventDefault();
+    aimed(aimOf(canvas));                  // a click may have moved the focus
+  });
+}
+
+function drawAim(ctx, canvas) {
+  const aim = aimOf(canvas);
+  if (!aim) return;
+  const [x, y] = aim;
+  ctx.beginPath();
+  for (const [dx, dy] of Object.values(ARROWS)) { ctx.moveTo(x + dx * 4, y + dy * 4); ctx.lineTo(x + dx * 14, y + dy * 14); }
+  ctx.lineWidth = 4; ctx.strokeStyle = "#000"; ctx.stroke();
+  ctx.lineWidth = 2; ctx.strokeStyle = "#fff"; ctx.stroke();
+}
+
 // ---------- screenshot ----------
 
 const toCanvas = ([x, y]) => [x * view.scale + view.x, y * view.scale + view.y];
@@ -290,6 +474,10 @@ async function loadImage(file) {
   let loaded, sha256;
   try { [loaded, sha256] = await Promise.all([createImageBitmap(file), hashOf(file)]); }
   catch { $("error").textContent = "That file could not be opened as an image."; return false; }
+  if (points.length) {
+    remember("loading another screenshot", true);
+    undos = undos.slice(-1);               // older steps would keep more pictures in memory
+  } else undos = [];
   image = loaded;
   imageFile = { name: file.name, sha256 };
   $("empty").style.display = "none";
@@ -384,8 +572,12 @@ function marker(ctx, pixel, text, colour) {
 
 function drawShot() {
   const { ctx } = prepare($("shot"));
-  $("fit").hidden = !image || fitted;
+  $("zoom").hidden = !image;
   if (!image) return;
+  const aim = aimOf($("shot"));
+  $("fit").hidden = fitted;
+  $("shotHint").hidden = !fitted && !aim;
+  $("shotHint").textContent = aim ? "Arrows move, Shift for small steps, Enter clicks, + and - zoom" : "Scroll to zoom, drag to move";
   ctx.imageSmoothingEnabled = view.scale < 2;
   ctx.drawImage(image, view.x, view.y, image.width * view.scale, image.height * view.scale);
 
@@ -407,6 +599,7 @@ function drawShot() {
   }
   corners?.forEach((c, i) => marker(ctx, c, i + 1, "#ff5cf0"));
   if (pendingPixel) marker(ctx, pendingPixel, points.length + 1, "#fff");
+  drawAim(ctx, $("shot"));
 }
 
 const toImage = ([x, y]) => [(x - view.x) / view.scale, (y - view.y) / view.scale];
@@ -423,53 +616,90 @@ function markerAt([x, y]) {
   return nearest;
 }
 
+function clickShot(p) {
+  if (!image) return;
+  const pixel = toImage(p);
+  if (!inImage(pixel)) return;
+  if (corners) { addCorner(pixel); return; }
+  pendingPixel = pixel;
+  pair();
+}
+
+function panShot(dx, dy) { fitted = false; view.x += dx; view.y += dy; drawShot(); }
+
+// Keeps the place at x, y where it is.
+function zoomShot(factor, [x, y]) {
+  if (!image) return;
+  const scale = Math.min(40, Math.max(0.1, view.scale * factor)), k = scale / view.scale;
+  fitted = false;
+  view = { scale, x: x - (x - view.x) * k, y: y - (y - view.y) * k };
+  drawShot();
+}
+
 onPointer($("shot"), {
   // Moves by steps, so the marker does not jump to the pointer when it is picked up.
   grab(p) {
     const point = markerAt(p);
     if (!point) return null;
     const before = point.pixel;
+    let started = false;
     return {
       drag(dx, dy) {
         const [x, y] = point.pixel;
         const moved = [x + dx / view.scale, y + dy / view.scale];
         if (!points.includes(point) || !inImage(moved)) return;
+        if (!started) remember(`moving block ${points.indexOf(point) + 1}`);
+        started = true;
         point.pixel = moved;
         // The old answer and its lines belong to the old place.
-        if (result || solving) changed(); else drawShot();
+        if (result || solving) outdate(); else drawShot();
       },
-      drop() { if (points.includes(point)) changed(); },
-      cancel() { point.pixel = before; drawShot(); },
+      drop() { if (started && points.includes(point)) outdate(); },
+      cancel() {
+        if (!started || !points.includes(point)) return;
+        point.pixel = before; undos.pop(); showStep(); drawShot();
+      },
     };
   },
   move(p) { $("shot").style.cursor = markerAt(p) ? "move" : ""; },
+  click: clickShot,
+  drag: panShot,
+});
+onKeys($("shot"), {
   click(p) {
-    if (!image) return;
-    const pixel = toImage(p);
-    if (!inImage(pixel)) return;
-    if (corners) { addCorner(pixel); return; }
-    pendingPixel = pixel;
-    pair();
+    clickShot(p);
+    if (pendingPixel) (unknown() ? $("types").firstChild : $("model"))?.focus();
   },
-  drag(dx, dy) { fitted = false; view.x += dx; view.y += dy; drawShot(); },
+  aimed: drawShot,
+  zoom: zoomShot,
+  past(dx, dy) { if (image && !fitted && (dx || dy)) panShot(-dx, -dy); },
+  other(e) {
+    if (e.key !== "0" || !image) return false;
+    fitImage();
+    return true;
+  },
 });
 
 $("shot").addEventListener("wheel", e => {
   e.preventDefault();
-  if (!image) return;
   const r = $("shot").getBoundingClientRect();
-  const x = e.clientX - r.left, y = e.clientY - r.top;
-  const scale = Math.min(40, Math.max(0.1, view.scale * Math.exp(-e.deltaY * 0.0015)));
-  const k = scale / view.scale;
-  fitted = false;
-  view = { scale, x: x - (x - view.x) * k, y: y - (y - view.y) * k };
-  drawShot();
+  zoomShot(Math.exp(-e.deltaY * 0.0015), [e.clientX - r.left, e.clientY - r.top]);
 }, { passive: false });
 
-$("fit").addEventListener("click", () => { fitImage(); drawShot(); });
+for (const [id, factor] of [["zoomIn", 1.5], ["zoomOut", 1 / 1.5]])
+  $(id).addEventListener("click", () => zoomShot(factor, [$("shot").clientWidth / 2, $("shot").clientHeight / 2]));
+$("fit").addEventListener("click", () => { fitImage(); drawShot(); $("zoomIn").focus(); });
+$("choose").addEventListener("click", () => $("file").click());
 $("file").addEventListener("change", e => loadImage(e.target.files[0]));
-addEventListener("dragover", e => e.preventDefault());
-addEventListener("drop", e => { e.preventDefault(); openDropped([...e.dataTransfer.files]).catch(showError); });
+// Browsers repeat dragover while the file is held, so the frame goes away when it stops.
+let dropTimer;
+function showDropping(on) {
+  clearTimeout(dropTimer);
+  document.body.classList.toggle("dropping", on);
+  if (on) dropTimer = setTimeout(showDropping, 500, false);
+}
+addEventListener("dragover", e => { e.preventDefault(); showDropping(true); });
+addEventListener("drop", e => { e.preventDefault(); showDropping(false); openDropped([...e.dataTransfer.files]).catch(showError); });
 addEventListener("paste", e => {
   const file = [...e.clipboardData.files].find(f => f.type.startsWith("image/"));
   if (file) loadImage(file);
@@ -561,6 +791,7 @@ function drawModel() {
     ctx.beginPath(); ctx.arc(...project(spotPosition(pos, spot)), 4.5, 0, 2 * Math.PI);
     ctx.fillStyle = "#fff"; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = "#000"; ctx.stroke();
   }
+  drawAim(ctx, $("model"));
 }
 
 function spotPosition(pos, spot) {
@@ -591,44 +822,92 @@ function targetAt(p) {
   return { block: cell.block, spot: cell.block.spots.some(s => same(s, spot)) ? spot : null };
 }
 
+const modelHint = () => aimOf($("model")) ? "Arrows move, WASD turns, Enter picks." : "Drag to turn, scroll to zoom.";
+
 function hover(target) {
   if (target?.block === hovered?.block && target?.spot?.join() === hovered?.spot?.join()) return;
   hovered = target;
-  $("blockName").textContent = !target ? "Drag to turn, scroll to zoom."
+  $("blockName").classList.toggle("bad", !!target && !target.spot);
+  $("blockName").textContent = !target ? modelHint()
     : `${label(target.block.name)} (${target.block.pos.join(", ")})`
       + (target.spot ? "" : `: this ${spotMode()} can't be used, because the 3D view shows this block only roughly`);
   drawModel();
 }
 
+function clickModel(p) {
+  const target = targetAt(p);
+  hover(target);
+  if (!target?.spot) return false;
+  pendingBlock = { pos: target.block.pos, name: target.block.name, spot: target.spot };
+  pair();
+  return true;
+}
+
+function turnModel(dx, dy) {
+  orbit.yaw += dx * 0.5 * ($("mirror").checked ? -1 : 1);
+  orbit.pitch = Math.max(-89, Math.min(89, orbit.pitch + dy * 0.5));
+  drawModel();
+}
+
+function zoomModel(factor) {
+  orbit.zoom = Math.min(8, Math.max(0.5, orbit.zoom * factor));
+  drawModel();
+}
+
 onPointer($("model"), {
-  click(p) {
-    const target = targetAt(p);
-    hover(target);
-    if (!target?.spot) return;
-    pendingBlock = { pos: target.block.pos, name: target.block.name, spot: target.spot };
-    pair();
-  },
-  drag(dx, dy) {
-    orbit.yaw += dx * 0.5 * ($("mirror").checked ? -1 : 1);
-    orbit.pitch = Math.max(-89, Math.min(89, orbit.pitch + dy * 0.5));
-    drawModel();
-  },
+  click: clickModel,
+  drag: turnModel,
   move(p) { hover(targetAt(p)); },
   leave() { hover(null); },
 });
+const TURNS = { KeyA: [-20, 0], KeyD: [20, 0], KeyW: [0, 20], KeyS: [0, -20] };
+onKeys($("model"), {
+  click(p) { if (clickModel(p)) $("shot").focus(); },
+  aimed(p) {
+    hover(p && targetAt(p));
+    if (!hovered) $("blockName").textContent = modelHint();
+    drawModel();
+  },
+  zoom: zoomModel,
+  other(e) {
+    if (!TURNS[e.code]) return false;
+    turnModel(...TURNS[e.code]);
+    return true;
+  },
+});
 $("model").addEventListener("wheel", e => {
   e.preventDefault();
-  orbit.zoom = Math.min(8, Math.max(0.5, orbit.zoom * Math.exp(-e.deltaY * 0.0015)));
-  drawModel();
+  zoomModel(Math.exp(-e.deltaY * 0.0015));
 }, { passive: false });
 $("mirror").addEventListener("change", drawModel);
 $("spots").addEventListener("change", () => { pendingBlock = null; hover(null); showStep(); drawModel(); });
 $("layer").addEventListener("input", () => { $("layerText").textContent = $("layer").value; drawModel(); });
 
+const fetchTemplate = id => api(id.startsWith(UNKNOWN) ? `/api/types/${id.slice(1)}` : `/api/template/${id}`);
+
+// Shows the chosen template. False if something else was chosen or loaded meanwhile.
 async function loadTemplate() {
-  const id = $("template").value, structure = unknown();
-  const loaded = await api(structure ? `/api/types/${structure}` : `/api/template/${id}`);
-  if (id !== $("template").value) return;
+  const id = $("template").value, number = ++templateNumber;
+  let reply;
+  try { reply = await fetchTemplate(id); }
+  catch (error) {
+    if (number !== templateNumber) return false;
+    // The old template is still on screen, so the list must say so.
+    if (loadedTemplate) $("template").value = loadedTemplate.id;
+    throw error;
+  }
+  if (number !== templateNumber) return false;
+  if (points.length) remember("changing the template");
+  setTemplate(id, reply);
+  return true;
+}
+
+function setTemplate(id, loaded) {
+  templateNumber++;
+  loadedTemplate = { id, reply: loaded };
+  templateMatched = false;
+  $("template").value = id;
+  const structure = unknown();
   $("types").hidden = !structure;
   $("modelBox").hidden = !!structure;
   points = []; pendingBlock = null; hovered = null;
@@ -641,34 +920,87 @@ async function loadTemplate() {
   }
   model = loaded;
   for (const b of model.blocks) b.full = b.box[0].every(v => v === 0) && b.box[1].every(v => v === 1);
-  $("layer").max = $("layer").value = model.size[1] - 1;
+  $("layer").max = model.size[1] - 1;      // first, because it limits the value
+  $("layer").value = model.size[1] - 1;
   $("layerText").textContent = $("layer").value;
   $("mirrorBox").style.display = model.can_mirror ? "" : "none";
   if (!model.can_mirror) $("mirror").checked = false;
   orbit.zoom = 1;
-  $("blockName").textContent = "Drag to turn, scroll to zoom.";
+  $("blockName").textContent = modelHint();
+  $("blockName").classList.remove("bad");
   changed();
 }
-$("template").addEventListener("change", () => { templateMatched = false; loadTemplate().catch(showError); });
+$("template").addEventListener("change", () => loadTemplate().catch(showError));
 
 function showTypes(types) {
   $("types").replaceChildren(...types.map(type => {
     const button = document.createElement("button");
     button.textContent = label(type);
     button.dataset.type = type;
-    button.addEventListener("click", () => { pendingBlock = { name: type, spot: MIDDLE }; pair(); });
+    button.addEventListener("click", e => {
+      pendingBlock = { name: type, spot: MIDDLE };
+      pair();
+      if (e.detail === 0) $("shot").focus();   // pressed with the keyboard
+    });
     return button;
   }));
 }
 
 // ---------- matched blocks ----------
 
+// Steps back, newest last. Each holds what its step replaced: the clicks and the
+// template, and for `whole` also the screenshot and its values.
+let undos = [];
+
+function remember(name, whole = false) {
+  undos.push({
+    name, points: points.map(p => ({ ...p })), template: loadedTemplate, matched: templateMatched,
+    whole: whole && {
+      image, imageFile, view, fitted, measured, frameTyped, typed: { ...typed },
+      fields: SAVED_FIELDS.map(id => $(id).value), effects: effects.map(box => box.checked),
+      texts: ["f3Text", "frameText", "fovText"].map(id => [id, $(id).textContent, $(id).className]),
+    },
+  });
+  if (undos.length > 50) undos.shift();
+}
+
+function undo() {
+  if (pendingPixel || pendingBlock) { forgetPending(); return; }
+  const step = undos.pop();
+  if (!step) return;
+  if (step.whole) {
+    forgetMeasurement();
+    readNumber++;                          // a reply for the other screenshot is ignored
+    ({ image, imageFile, view, fitted, measured, frameTyped } = step.whole);
+    Object.assign(typed, step.whole.typed);
+    SAVED_FIELDS.forEach((id, i) => { $(id).value = step.whole.fields[i]; });
+    effects.forEach((box, i) => { box.checked = step.whole.effects[i]; });
+    for (const [id, text, className] of step.whole.texts) { $(id).textContent = text; $(id).className = className; }
+    $("file").value = "";                  // so the same file can be chosen again
+    if (fitted) fitImage();
+  }
+  if (step.template !== loadedTemplate) setTemplate(step.template.id, step.template.reply);
+  points = step.points;
+  templateMatched = step.matched;
+  changed();
+}
+
+function forgetPending() {
+  pendingPixel = pendingBlock = null;
+  showStep(); drawShot(); drawModel();
+}
+
+// Clicks that are neither on screen nor in a file are lost when the page closes.
+let savedClicks = null;
+const clicksNow = () => JSON.stringify([imageFile, loadedTemplate?.id, points]);
+addEventListener("beforeunload", e => { if (points.length && clicksNow() !== savedClicks) e.preventDefault(); });
+
 function pair() {
   if (pendingPixel && pendingBlock) {
+    remember(`adding block ${points.length + 1}`);
     points.push({ block: pendingBlock.pos, name: pendingBlock.name, spot: pendingBlock.spot, pixel: pendingPixel });
     pendingPixel = pendingBlock = null;
     changed();
-    $("points").scrollTop = $("points").scrollHeight;
   } else {
     showStep(); drawShot(); drawModel();
   }
@@ -679,9 +1011,30 @@ function changed() {
   solveNumber++;
   result = null; shown = 0; suspect = null; checking = solving = false;
   $("result").hidden = true;
+  refresh();
+}
+
+function refresh() {
   $("error").textContent = "";
   $("solve").textContent = "Solve";
   showPoints(); showStep(); drawShot(); drawModel();
+}
+
+// The same for a moved marker, but the panel keeps its size and the advice: if the
+// screenshot changed its size now, the marker would jump away from the pointer.
+function outdate() {
+  solveNumber++;
+  checking = solving = false;
+  if (result) {
+    const box = $("result"), advice = !shown && suspect !== null ? suspectAdvice() : null;
+    box.style.minHeight = `${box.getBoundingClientRect().height}px`;
+    box.replaceChildren();
+    const text = add(box, "div", undefined, "text");
+    add(text, "p", "The marker was moved. Solve again for a new answer.");
+    if (advice) add(text, "p", advice, "hint");
+    result = null; shown = 0;
+  }
+  refresh();
 }
 
 function showStep() {
@@ -696,32 +1049,44 @@ function showStep() {
     : pendingBlock ? `Now click the ${spotNames[spotKind(pendingBlock.spot)]} in the screenshot.`
     : more > 0 ? `Click a block in the screenshot, ${where}. ${more} more ${templateMatched ? "middles " : ""}needed, best at different distances.${unknown() ? " Rare blocks such as chests and gold help most." : ""}`
     : "Ready to solve. Drag a marker to correct it. More blocks make the answer safer.";
+  const last = undos.at(-1), pending = pendingPixel || pendingBlock;
+  $("undo").disabled = !last && !pending;
+  $("undo").title = pending ? "Undo the last click (Ctrl+Z)" : last ? `Undo ${last.name} (Ctrl+Z)` : "";
+  // Says so when a step took all the clicks away.
+  $("lost").textContent = last?.points.length && !points.length && !pending
+    ? `${last.points.length === 1 ? "1 click was" : `${last.points.length} clicks were`} removed by ${last.name}. Undo brings ${last.points.length === 1 ? "it" : "them"} back.` : "";
   $("solve").disabled = $("saveClicks").disabled = !image || !points.length;
   $("loadClicks").disabled = !image;
 }
 
 function showPoints() {
   $("points").replaceChildren(...points.map((p, i) => {
-    const item = document.createElement("li"), what = document.createElement("span"), remove = document.createElement("button");
-    what.className = i === suspect ? "what bad" : "what";
+    const item = document.createElement("li");
     const fit = result?.candidates[shown]?.points[i];
     const block = p.block ?? fit?.block;
-    what.textContent = `${i + 1}. ${label(p.name)}${spotKind(p.spot) === "middle" ? "" : `, ${spotKind(p.spot)}`}${block ? ` (${block.join(", ")})` : ""}` + (fit ? `, in the world at ${fit.world.join(" ")}, ${fit.error.toFixed(1)} px off` : "") + (i === suspect ? ", check this one" : "");
-    remove.textContent = "Remove";
-    remove.setAttribute("aria-label", `Remove block ${i + 1}`);
-    remove.addEventListener("click", () => { points.splice(i, 1); changed(); });
-    item.append(what, remove);
+    add(item, "span", i + 1, i === suspect ? "number off" : "number");
+    const what = add(item, "div", undefined, "what");
+    add(what, "b", `${label(p.name)}${spotKind(p.spot) === "middle" ? "" : `, ${spotKind(p.spot)}`}${block ? ` (${block.join(", ")})` : ""}`);
+    if (fit) add(what, "span", `In the world at ${fit.world.join(" ")}, ${fit.error.toFixed(1)} px off`);
+    if (i === suspect) add(what, "span", "Check this one", "bad");
+    addRemove(item, `Remove block ${i + 1}`, () => {
+      remember(`removing block ${i + 1}`);
+      points.splice(i, 1);
+      changed();
+      focusRemove($("points"), i, $("undo"));
+    });
     return item;
   }));
 }
 
 addEventListener("keydown", e => {
   if (e.key === "Escape" && corners) { forgetMeasurement(); drawShot(); return; }
-  if (e.key === "Escape" && (pendingPixel || pendingBlock)) {
-    pendingPixel = pendingBlock = null;
-    showStep(); drawShot(); drawModel();
-  }
+  if (e.key === "Escape" && (pendingPixel || pendingBlock)) forgetPending();
+  // Text fields have their own undo.
+  const typing = e.target.matches("input:not([type=checkbox], [type=radio], [type=range], [type=file])");
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !typing) { e.preventDefault(); undo(); }
 });
+$("undo").addEventListener("click", undo);
 
 // ---------- measuring the FOV ----------
 
@@ -839,6 +1204,7 @@ for (const box of effects)
 
 $("solve").addEventListener("click", async () => {
   let number;
+  const focused = document.activeElement === $("solve");
   try {
     const structure = unknown();
     const body = {
@@ -863,6 +1229,8 @@ $("solve").addEventListener("click", async () => {
     if (number === undefined || number === solveNumber) showError(error);
   } finally {
     if (number === solveNumber) { solving = false; $("solve").textContent = "Solve"; showStep(); }
+    // Disabling the button took the focus away.
+    if (focused && document.activeElement === document.body) $("solve").focus();
   }
 });
 
@@ -887,10 +1255,28 @@ function add(parent, tag, text, className) {
   return element;
 }
 
+// After a removal the list is new, so the focus goes to the next item.
+function focusRemove(list, i, otherwise) {
+  const buttons = list.querySelectorAll(".remove");
+  (buttons[Math.min(i, buttons.length - 1)] ?? otherwise).focus();
+}
+
+function addRemove(item, name, remove) {
+  const button = add(item, "button", undefined, "remove");
+  button.innerHTML = '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M2.5 2.5l9 9M11.5 2.5l-9 9"/></svg>';
+  button.title = "Remove";
+  button.setAttribute("aria-label", name);
+  button.addEventListener("click", remove);
+}
+
+const suspectAdvice = () => `Check block ${suspect + 1}, ${label(points[suspect].name)}: the other blocks agree with each other without it. Is it the right block, and is the marker on ${ { middle: "its middle", face: "the middle of that face", corner: "that corner" }[spotKind(points[suspect].spot)]}? Drag the marker or remove the block, then solve again.`;
+
 function showResult() {
-  const box = $("result"), { candidates, certain, doubts } = result;
-  box.replaceChildren();
-  box.hidden = false;
+  const { candidates, certain, doubts } = result;
+  $("result").replaceChildren();
+  $("result").style.minHeight = "";
+  $("result").hidden = false;
+  const box = add($("result"), "div", undefined, "text");
   if (!candidates.length) {
     add(box, "p", "No possible chunk fits these blocks.", "bad");
     for (const doubt of doubts) add(box, "p", sentence(doubt), "bad");
@@ -898,30 +1284,27 @@ function showResult() {
   }
 
   const best = candidates[shown];
-  const answer = add(box, "p", `Chunk ${best.chunk.join(", ")}  `);
+  const answer = add(box, "p", `Chunk ${best.chunk.join(", ")}`);
   answer.id = "answer";
   if (shown) add(answer, "span", `choice ${shown + 1}, not the best fit`, "bad");
   else add(answer, "span", certain ? "certain" : "not certain", certain ? "good" : "bad");
   if (!shown) for (const doubt of doubts) add(box, "p", sentence(doubt), "bad");
   if (!shown && checking) add(box, "p", "Checking whether one of the blocks is off…", "hint");
   if (!shown && suspect !== null)
-    add(box, "p", `Check block ${suspect + 1}, ${label(points[suspect].name)}: the other blocks agree with each other without it. Is it the right block, and is the marker on ${ { middle: "its middle", face: "the middle of that face", corner: "that corner" }[spotKind(points[suspect].spot)]}? Drag the marker or remove the block, then solve again.`, "bad");
+    add(box, "p", suspectAdvice(), "bad");
   if (!shown && !certain && !checking && suspect === null)
     add(box, "p", "To help settle it, click one more block, far from your other clicks in the picture, and solve again.", "hint");
+  add(box, "p", `The template covers blocks ${best.lowest.join(" ")} to ${best.highest.join(" ")}.`);
   if (best.template) {
     const others = shown ? [] : result.templates.filter(t => t !== best.template);
     const line = add(box, "p", `Template ${templateLabel(best.template)}. `);
     if (others.length) line.append(`These fit there about as well: ${others.map(templateLabel).join("; ")}. `);
-    const use = add(line, "button", "Continue with this template");
-    use.style.width = "auto";
-    use.addEventListener("click", () => useTemplate(best).catch(showError));
+    add(box, "button", "Continue with this template").addEventListener("click", () => useTemplate(best).catch(showError));
+    box.append(" ");
   }
-  const keep = add(box, "button", "Add to seed search");
-  keep.style.cssText = "width: auto; margin-bottom: 6px";
-  keep.addEventListener("click", () => keepStructure(best, !shown && certain));
-  add(box, "p", `The template covers blocks ${best.lowest.join(" ")} to ${best.highest.join(" ")}.`);
+  add(box, "button", "Add to seed search").addEventListener("click", () => keepStructure(best, !shown && certain));
 
-  const table = add(box, "table");
+  const table = add(add($("result"), "div", undefined, "table"), "table");
   const head = add(add(table, "thead"), "tr");
   for (const title of ["Chunk", ...(best.template ? ["Template"] : []), "Error", "FOV", "Yaw off by", "Rotation", "Overlay"]) add(head, "th", title);
   const body = add(table, "tbody");
@@ -933,7 +1316,7 @@ function showResult() {
     add(row, "td", `${c.fov.toFixed(0)}°`);
     add(row, "td", `${c.yaw_error.toFixed(1)}°`);
     add(row, "td", `${c.rotation}°${c.mirror ? ", mirrored" : ""}`);
-    const show = add(add(row, "td"), "button", i === shown ? "Shown" : "Show");
+    const show = add(add(row, "td"), "button", i === shown ? "Shown" : "Show", "small");
     show.disabled = i === shown;
     show.addEventListener("click", () => { shown = i; showResult(); showPoints(); drawShot(); });
   });
@@ -944,8 +1327,7 @@ function showResult() {
 async function useTemplate(candidate) {
   const named = points.map(({ pixel }, i) => ({ ...candidate.points[i], pixel }));
   $("template").value = candidate.template;
-  await loadTemplate();
-  if ($("template").value !== candidate.template) return;
+  if (!await loadTemplate()) return;
   templateMatched = true;
   points = named.map(({ block, name, pixel }) => ({ block, name, spot: MIDDLE, pixel }));
   changed();
@@ -973,6 +1355,7 @@ $("saveClicks").addEventListener("click", () => {
   link.download = `${imageFile.name.replace(/\.[^.]*$/, "")}.clicks.json`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+  savedClicks = clicksNow();
 });
 
 $("loadClicks").addEventListener("click", () => $("clicksFile").click());
@@ -1009,7 +1392,7 @@ async function loadClicks(file) {
   if (![...$("template").options].some(option => option.value === id))
     throw new Error("The template of these clicks is not in your game data.");
   const structure = id.startsWith(UNKNOWN) ? id.slice(1) : null;
-  const known = await api(structure ? `/api/types/${structure}` : `/api/template/${id}`);
+  const known = await fetchTemplate(id);
   const restored = saved.points.map(({ block, name, spot, pixel }) => {
     if (structure) return known.includes(name) && { name, spot: MIDDLE, pixel };
     const found = known.blocks.find(b => same(b.pos, block));
@@ -1018,9 +1401,8 @@ async function loadClicks(file) {
   if (!restored.every(Boolean)) throw new Error("Some of these blocks are not in the template of your game data.");
 
   if (image !== target) return;            // another screenshot was loaded meanwhile
-  $("template").value = id;
-  await loadTemplate();
-  if (image !== target || $("template").value !== id) return;
+  if (points.length) remember("loading clicks", true);
+  setTemplate(id, known);
   forgetMeasurement();
   frameTyped = true;                       // the file holds the crosshair and the height
   showFrame(null);
@@ -1042,6 +1424,7 @@ async function loadClicks(file) {
   templateMatched = saved.matched === true && !structure;
   points = restored;
   pendingPixel = pendingBlock = null;
+  savedClicks = clicksNow();
   changed();
   if (sha256 !== imageFile.sha256)
     $("error").textContent = `These clicks were saved for another image file, ${name}. Check that the markers are on the right blocks.`;
@@ -1052,6 +1435,7 @@ async function loadClicks(file) {
 const MIN_FOUND = 3, GOOD_FOUND = 5;       // the server needs 3; 5 of mixed types usually give one seed
 const STORE = "found-structures";          // kept in this browser between visits
 let found = [];                            // {template, chunk, rotation, mirror, certain}
+let removed = null;                        // {found, text}: the list before a removal, to undo it
 let seedNumber = 0;                        // a reply to an older search is ignored
 let searching = null;                      // the running search as {step}, its text for the user
 try { found = JSON.parse(localStorage.getItem(STORE)) ?? []; } catch { /* start empty */ }
@@ -1061,6 +1445,7 @@ function keepStructure(candidate, certain) {
   const { chunk, rotation, mirror } = candidate;
   const kind = id => id.split("/")[0];
   // A second screenshot of the same structure replaces the first.
+  removed = null;
   found = found.filter(f => !(kind(f.template) === kind(template) && same(f.chunk, chunk)));
   found.push({ template, chunk, rotation, mirror, certain });
   foundChanged();
@@ -1078,12 +1463,13 @@ function foundChanged() {
 function showFound(variants) {
   $("found").replaceChildren(...found.map((f, i) => {
     const item = document.createElement("li");
-    add(item, "span", `${label(f.template.split("/")[0])} at chunk ${f.chunk.join(", ")}: ${templateLabel(f.template)}`
-      + (f.certain ? "" : ", not certain") + (variants && !variants[i] ? ", differs from this seed" : ""),
-      variants && !variants[i] || !f.certain ? "what bad" : "what");
-    const remove = add(item, "button", "Remove");
-    remove.setAttribute("aria-label", `Remove structure ${i + 1}`);
-    remove.addEventListener("click", () => { found.splice(i, 1); foundChanged(); });
+    const kind = label(f.template.split("/")[0]), name = templateLabel(f.template);
+    const what = add(item, "div", undefined, "what");
+    add(what, "b", name === kind ? kind : `${kind}: ${name}`);
+    const where = add(what, "span", `Chunk ${f.chunk.join(", ")}`);
+    if (!f.certain) add(where, "i", ", not certain", "bad");
+    if (variants && !variants[i]) add(where, "i", ", differs from this seed", "bad");
+    addRemove(item, `Remove structure ${i + 1}`, () => { removeFound([f]); focusRemove($("found"), i, $("undoFound")); });
     return item;
   }));
   const more = GOOD_FOUND - found.length;
@@ -1096,9 +1482,17 @@ function showFound(variants) {
   $("findSeed").textContent = searching ? "Searching…" : "Find seed";
   $("findSeed").disabled = searching || found.length < MIN_FOUND;
   $("clearFound").disabled = !found.length;
+  $("foundRemoved").hidden = !removed;
+  $("foundRemoved").firstChild.textContent = removed?.text ?? "";
 }
 
-$("clearFound").addEventListener("click", () => { found = []; foundChanged(); });
+function removeFound(gone) {
+  removed = { found, text: `${gone.length === 1 ? "1 structure" : `${gone.length} structures`} removed.` };
+  found = found.filter(f => !gone.includes(f));
+  foundChanged();
+}
+$("clearFound").addEventListener("click", () => { removeFound(found); $("undoFound").focus(); });
+$("undoFound").addEventListener("click", () => { found = removed.found; removed = null; foundChanged(); $("findSeed").focus(); });
 
 function cancelSearch() {
   $("cancelSeed").disabled = true;
@@ -1202,6 +1596,8 @@ async function start() {
 
 new ResizeObserver(() => { if (image && fitted) fitImage(); drawShot(); }).observe($("shot"));
 new ResizeObserver(() => { drawModel(); }).observe($("model"));
+// Keeps what gets the focus from ending up behind the bar with Solve.
+new ResizeObserver(() => { document.querySelector("aside").style.scrollPaddingBottom = `${$("solveBar").offsetHeight + 8}px`; }).observe($("solveBar"));
 start().catch(showError);
 </script>
 </body>

@@ -44,6 +44,7 @@ The desert pyramid, jungle temple and swamp hut need the Java that comes with th
 2. Enter the FOV from the game settings, and tick underwater, flying or sprinting if they apply. If you don't know the FOV, leave it empty.
 3. Choose the structure and its template. If you don't know the template, choose "template unknown".
 4. Click a block in the screenshot, then the same block in the 3D view. With an unknown template, pick the block's type instead. You need at least 4 blocks, or 6 for a certain answer with an unknown template.
+   Scroll or press **+** to zoom into the screenshot; that makes the clicks more exact. **Undo** or Ctrl+Z takes back the last step.
 5. Press **Solve**. The page shows the chunk and draws the structure over your screenshot, so you can check it.
 
 For a good result:
@@ -53,6 +54,8 @@ For a good result:
 - Choose blocks at different distances.
 - If the answer is not certain, the page may name a block to check. Drag its marker to the right place and solve again.
 - If it names none, click one more block, far from your other clicks in the picture. That helps more than a block close to them.
+
+Both views also work from the keyboard. Tab to one, move the crosshair with the arrow keys (with Shift in small steps) and press Enter. **+** and **-** zoom, and W, A, S and D turn the 3D view.
 
 To continue later, press **Save clicks**. It downloads a small file with your clicks and the values you entered. Load the same screenshot again, then press **Load clicks**, or drop both files on the page. The file contains the coordinates from the screenshot, so share it only if you would share those.
 
