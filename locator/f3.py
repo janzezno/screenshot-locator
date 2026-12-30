@@ -67,6 +67,22 @@ _DIRECTIONS = {
 _XYZ_FORMAT = [(8, 3), (5, 5), (8, 3)]
 _FACING_FORMAT = [(3, 1), (2, 1)]
 
+
+@dataclass(frozen=True)
+class _Layout:
+    """How the text after a label is drawn."""
+
+    gap: int  # font pixels between the label's space and the value
+    value: float  # brightness compared with the label
+    marks: float  # the same for the characters in _MARKS
+
+
+_MARKS = "/()"
+_LAYOUTS = [
+    _Layout(0, 1, 1),
+    _Layout(-1, 255 / 224, 208 / 224),  # since 26.4
+]
+
 # Screen pixels per font pixel, 4% apart. The usual 3 comes first.
 SCALES = sorted(3 * 1.04 ** np.arange(-17, 26), key=lambda scale: abs(np.log(scale / 3)))
 CLEAR_MATCH = 0.85  # correlation at which no other scale needs a try
@@ -195,11 +211,18 @@ def _tokens(start, number_format, end):
     return steps + [(char, False) for char in end]
 
 
-def _decode(strip, start, number_format, end, foreground):
-    """The best numbers after `start`, their cost, and whether they are doubtful."""
+def _decode(strip, start, number_format, end, label, layout):
+    """The best numbers after `start`, their cost, and whether they are doubtful.
+
+    `label` is the brightness of the label in front of the strip.
+    """
+
+    def ink(char):
+        return min(255.0, label * (layout.marks if char in _MARKS else layout.value))
+
     steps = _tokens(start, number_format, end)
     chars = {char for allowed, _ in steps for char in allowed}
-    errors = {c: _cell_errors(strip, c, foreground) for c in chars}
+    errors = {c: _cell_errors(strip, c, ink(c)) for c in chars}
     widths = {c: _glyph(c).shape[1] for c in errors}
 
     # Best way to reach each x after each step: (cost, characters with their x).
@@ -225,7 +248,7 @@ def _decode(strip, start, number_format, end, foreground):
 
     # Digits and the minus sign are equally wide, so they can only be mistaken
     # for each other.
-    doubtful = any(_is_damaged(strip, char, x, foreground) for char, x in path)
+    doubtful = any(_is_damaged(strip, char, x, ink(char)) for char, x in path)
     for char, x in path:
         if char in "0123456789-":
             rivals = [
@@ -274,11 +297,17 @@ def read_f3(image):
         mask = mask.astype(bool)
         h, w = mask.shape
         foreground = float(np.median(searcher.pixels[y : y + h, x : x + w][mask]))
-        strip = searcher.pixels[y : y + h, x + w :]
-        strip = np.pad(strip, ((0, 0), (0, 8 * _READ)), mode="edge")
-        (cost, text, doubtful), start = min(
-            (_decode(strip, start, number_format, end, foreground), start) for start in starts
-        )
+        fits = []
+        for layout in _LAYOUTS:
+            strip = searcher.pixels[y : y + h, x + w + layout.gap * _READ :]
+            strip = np.pad(strip, ((0, 0), (0, 8 * _READ)), mode="edge")
+            for start in starts:
+                fit = _decode(strip, start, number_format, end, foreground, layout)
+                fits.append((fit, start))
+        (cost, text, _), start = min(fits, key=lambda fit: fit[0][0])
+        # At some text sizes the other layout fits a little better, with the same numbers
+        # but slightly out of place. One layout that has no doubt about them is enough.
+        doubtful = all(fit[2] for fit, other in fits if (fit[1], other) == (text, start))
         if text is None or cost > 0:
             return None, start, "covered or cut off"
         if doubtful:

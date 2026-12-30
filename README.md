@@ -17,7 +17,7 @@ It runs as a web page on your own computer. Screenshots are not uploaded anywher
 You need:
 
 - Python 3.12 or newer
-- Linux, Windows or macOS. The tests run on all three, but Windows and macOS have not been tried with a real game
+- Linux, Windows or macOS. The tests run on all three, but macOS has not been tried with a real game
 - Minecraft Java 26.1 or newer, installed by the official launcher or [Prism Launcher](https://prismlauncher.org) and started once. Screenshots can come from any launcher
 - A C compiler, only for the seed search: `gcc` or `clang`
 
@@ -76,6 +76,7 @@ The version of your screenshot can differ from the one that filled `data/`. This
 
 | Version | Real screenshots | Structure files and placement rules | Game code |
 |---|---|---|---|
+| 26.4.1 | F3 text only, in one screenshot | same as 26.2 | not checked |
 | 26.3 | yes | same as 26.2 | same as 26.2 |
 | 26.2 | yes | yes | yes |
 | 26.1.2 | not yet | same as 26.2 | same as 26.2 |
