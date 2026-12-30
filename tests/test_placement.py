@@ -60,6 +60,21 @@ def test_pyramid_fills_the_same_blocks_in_every_direction():
     assert west == ((20, 0, 0), (15, 0, 2))
 
 
+@pytest.mark.parametrize("structure, size", [("jungle_temple", (12, 10, 15)), ("swamp_hut", (7, 5, 9))])
+def test_hut_and_temple_start_at_the_chunk_corner(structure, size):
+    # Every block was compared with the 26.2 game code in all four directions.
+    width, _, depth = size
+    turned = [
+        tuple(tuple(int(v) for v in o.apply(p)) for p in ((0, 0, 0), (width - 1, 0, 1)))
+        for o in orientations(rules_for(structure, size))
+    ]
+    north, east, south, west = turned
+    assert north == ((0, 0, depth - 1), (width - 1, 0, depth - 2))
+    assert east == ((0, 0, 0), (1, 0, width - 1))
+    assert south == ((0, 0, 0), (width - 1, 0, 1))
+    assert west == ((depth - 1, 0, 0), (depth - 2, 0, width - 1))
+
+
 def test_unknown_structure_is_rejected():
     with pytest.raises(ValueError):
         rules_for("mineshaft", (1, 1, 1))

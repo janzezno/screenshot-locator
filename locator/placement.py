@@ -28,7 +28,8 @@ def load_spread(path):
     return Spread(placement["spacing"], placement["separation"])
 
 
-# Structures built in code face one of these directions, in the game's random order:
+BUILT_IN_CODE = ("desert_pyramid", "jungle_temple", "swamp_hut")
+# They face one of these directions, in the game's random order:
 # north, east, south, west. Each is a rotation and whether it is mirrored.
 FACINGS = ((2, True), (3, True), (0, False), (1, False))
 
@@ -43,7 +44,8 @@ class Rules:
     shifts: tuple[tuple[int, int, int], ...] = ((0, 0, 0),)
     # (rotation, mirror, pivot) of each way to turn it, where the game has its own list.
     turns: tuple[tuple[int, bool, tuple[int, int]], ...] = ()
-    # Left and right look the same, so a user can't tell which of the two they clicked.
+    # Left and right look the same, at least from most sides, so a user can't tell which of
+    # the two they clicked.
     symmetric: bool = False
 
 
@@ -60,12 +62,13 @@ def rules_for(structure, size):
         return Rules(pivot=(4, 15))
     if structure == "igloo":
         return Rules(pivot=(3, 5))
-    if structure == "desert_pyramid":
-        # Always fills the 21x21 blocks from the chunk corner, so each turn has a pivot.
-        middle = size[0] // 2
+    if structure in BUILT_IN_CODE:
+        # Always starts at the chunk corner, so each turn has a pivot. Depths are odd.
+        middle = size[2] // 2
         pivots = ((0, middle), (0, 0), (0, 0), (middle, middle))
         turns = tuple((*facing, pivot) for facing, pivot in zip(FACINGS, pivots))
-        return Rules(turns=turns, symmetric=True)
+        # Only the hut has a window that shows whether it is mirrored.
+        return Rules(turns=turns, can_mirror=structure == "swamp_hut", symmetric=True)
     raise ValueError(f"no placement rules for {structure!r}")
 
 

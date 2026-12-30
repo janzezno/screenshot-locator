@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from locator.app import create_app, list_templates
+from locator.placement import BUILT_IN_CODE
 from locator.seed import (
     Cancelled,
     Job,
@@ -28,6 +29,8 @@ SETS = {
     "pillager_outpost": "pillager_outposts",
     "igloo": "igloos",
     "desert_pyramid": "desert_pyramids",
+    "jungle_temple": "jungle_temples",
+    "swamp_hut": "swamp_huts",
 }
 WORLD = 1234567890123  # invented
 
@@ -47,13 +50,13 @@ def plant(root):
             names = sorted(set(centers))
         elif structure == "igloo":
             names = ["top"]
-        elif structure == "desert_pyramid":
-            names = ["desert_pyramid"]
+        elif structure in BUILT_IN_CODE:
+            names = [structure]
         elif structure != "pillager_outpost":
             names = [t.split("/")[-1] for t, s in list_templates(root / "data").items() if s == structure]
         for name in names:
             for rotation in range(4):
-                for mirror in (False, True) if structure in ("ruined_portal", "desert_pyramid") else (False,):
+                for mirror in (False, True) if structure in ("ruined_portal", *BUILT_IN_CODE) else (False,):
                     sighting = Sighting(structure, name, chunk, rotation, mirror, grid, centers)
                     if variant_fits(sighting, [seed])[0]:
                         return sighting
@@ -95,8 +98,9 @@ def test_igloos_find_the_seed(plant):
     assert search.candidates[0].structure_seed == WORLD
 
 
-def test_pyramids_help_to_find_the_seed(plant):
-    mixed = [plant("desert_pyramid", (0, 0)), plant("desert_pyramid", (1, -2))]
+@pytest.mark.parametrize("structure", BUILT_IN_CODE)
+def test_structures_built_in_code_help_to_find_the_seed(plant, structure):
+    mixed = [plant(structure, (0, 0)), plant(structure, (1, -2))]
     mixed += [plant(s, (0, 1)) for s in ("ruined_portal", "shipwreck", "village")]
     search = find_seed(mixed)
     assert not search.doubts

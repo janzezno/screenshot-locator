@@ -1,8 +1,14 @@
+import numpy as np
 import pytest
 from conftest import f3_of
 
-from locator.app import create_app
+from locator.app import DATA, _same_on_other_side, create_app
+from locator.camera import EYE_HEIGHT, Camera, fov_to_focal
 from locator.matching import TooVague
+from locator.nbt import load_template
+from locator.placement import orientations, rules_for
+from locator.shapes import block_middle
+from locator.solver import Candidate
 
 PORTAL = "ruined_portal/portal_9"
 
@@ -35,6 +41,8 @@ def test_page_and_template_list(client):
         "village",
         "igloo",
         "desert_pyramid",
+        "jungle_temple",
+        "swamp_hut",
     }
     assert PORTAL in [t["id"] for t in templates]
 
@@ -95,6 +103,61 @@ def test_solving_the_pyramid_from_either_side(client, cases, other_side):
     assert max(p["error"] for p in best["points"]) < 12
 
 
+OUTSIDE = {  # blocks on the front and the right, seen from the front
+    "jungle_temple": [(0, 0, 14), (11, 0, 14), (10, 4, 13), (1, 3, 13), (9, 9, 12), (2, 9, 12), (11, 5, 12), (11, 5, 10)],
+    "swamp_hut": [(5, 0, 7), (1, 0, 7), (5, 3, 7), (0, 4, 8), (6, 4, 8), (6, 4, 1), (5, 3, 3), (5, 1, 4)],
+}
+
+
+@pytest.mark.parametrize("other_side", [False, True])
+@pytest.mark.parametrize("turn", range(4))
+@pytest.mark.parametrize("structure", OUTSIDE)
+def test_solving_hut_and_temple(client, structure, turn, other_side):
+    # Invented views. No real screenshot of either has been tried yet.
+    template = load_template(DATA / f"structure/{structure}/{structure}.nbt")
+    orientation = orientations(rules_for(structure, template.size))[turn]
+    placed = Candidate((3, 5), 64, orientation, fov_to_focal(90, 1080), 0, 0)
+    blocks = OUTSIDE[structure]
+    middles = placed.world_points([b + block_middle(template.blocks[b]) for b in blocks])
+    width, height, depth = template.size
+    eye = placed.world_points([width + 6, 4, depth + 14])
+    ahead = placed.world_points([width / 2, 4, depth / 2]) - eye
+    yaw = float(np.degrees(np.arctan2(-ahead[0], ahead[2])))
+    pixels = Camera(tuple(eye), yaw, 0, (960, 540)).project(middles, placed.focal)
+    if other_side:
+        blocks = [(width - 1 - x, y, z) for x, y, z in blocks]
+    request = {
+        "template": f"{structure}/{structure}",
+        "xyz": [float(eye[0]), float(eye[1] - EYE_HEIGHT), float(eye[2])],
+        "facing": [yaw, 0],
+        "centre": [960, 540],
+        "frame_height": [1080],
+        "radius": [4],
+        "fov": [90],
+        "points": [{"block": b, "pixel": p} for b, p in zip(blocks, pixels.tolist())],
+    }
+    result = client.post("/api/solve", json=request).get_json()
+    best = result["candidates"][0]
+    assert result["certain"], result["doubts"]
+    assert best["chunk"] == [3, 5] and best["rms"] < 0.1
+    assert (best["rotation"], best["mirror"]) == (orientation.rotation * 90, orientation.mirror)
+
+
+def test_blocks_that_show_the_side():
+    # The hut's front has a fence in its left window only.
+    template = load_template(DATA / "structure/swamp_hut/swamp_hut.nbt")
+    assert _same_on_other_side([(1, 0, 2), (5, 0, 7)], template)
+    assert not _same_on_other_side([(1, 0, 2), (2, 3, 2)], template)
+
+
+def test_only_what_looks_mirrored_can_be_mirrored(client):
+    shown = {
+        s: client.get(f"/api/template/{s}/{s}").get_json()["can_mirror"]
+        for s in ("desert_pyramid", "jungle_temple", "swamp_hut")
+    }
+    assert shown == {"desert_pyramid": False, "jungle_temple": False, "swamp_hut": True}
+
+
 @pytest.mark.parametrize(
     "change, message",
     [
@@ -146,6 +209,8 @@ def test_every_structure_has_block_types(client):
     assert "ice" in igloo and "oak_trapdoor" not in igloo
     pyramid = client.get("/api/types/desert_pyramid").get_json()
     assert "orange_terracotta" in pyramid and "sand" not in pyramid
+    assert client.get("/api/types/jungle_temple").get_json() == ["cobblestone", "cobblestone_stairs"]
+    assert "cauldron" in client.get("/api/types/swamp_hut").get_json()
     assert client.get("/api/types/mineshaft").status_code == 404
 
 

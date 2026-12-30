@@ -1,3 +1,4 @@
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
@@ -6,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.Function;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -17,31 +19,52 @@ import net.minecraft.nbt.NbtUtils;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.ProtoChunk;
+import net.minecraft.world.level.chunk.UpgradeData;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.ScatteredFeaturePiece;
 import net.minecraft.world.level.levelgen.structure.structures.DesertPyramidPiece;
+import net.minecraft.world.level.levelgen.structure.structures.JungleTemplePiece;
+import net.minecraft.world.level.levelgen.structure.structures.SwampHutPiece;
 
 /**
- * Writes the desert pyramid as a template file. The game builds it in code, so this
- * runs that code in an empty world and records the blocks. See tools/extract_pyramid.sh.
+ * Writes the structures that the game builds in code as template files. This runs that
+ * code in an empty world and records the blocks. See tools/extract_structures.sh.
  *
- * Arguments: output file, and optionally the direction it faces. The default, south, is
- * the one in which the game neither turns nor mirrors it.
+ * Arguments: output folder, and optionally the direction they face. The default, south,
+ * is the one in which the game neither turns nor mirrors them.
  */
-public class ExtractPyramid {
+public class ExtractStructure {
     static final int GROUND = 64;
+    static final Map<String, Function<RandomSource, ScatteredFeaturePiece>> PIECES = Map.of(
+        "desert_pyramid", random -> new DesertPyramidPiece(random, 0, 0),
+        "jungle_temple", random -> new JungleTemplePiece(random, 0, 0),
+        "swamp_hut", random -> new SwampHutPiece(random, 0, 0));
 
     public static void main(String[] args) throws Exception {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
         Direction facing = args.length > 1 ? Direction.byName(args[1]) : Direction.SOUTH;
+        for (String name : PIECES.keySet()) {
+            extract(name, facing, Path.of(args[0], name, name + ".nbt"));
+        }
+    }
 
+    static void extract(String name, Direction facing, Path output) throws Exception {
+        // Fences ask their chunk to connect them later. This one is empty and ignores it.
+        ProtoChunk chunk = new ProtoChunk(
+            new ChunkPos(0, 0), UpgradeData.EMPTY, LevelHeightAccessor.create(0, 0), null, null);
         Map<BlockPos, BlockState> world = new TreeMap<>();
         InvocationHandler handler = (proxy, method, a) -> switch (method.getName()) {
             case "setBlock" -> {
-                world.put(((BlockPos) a[0]).immutable(), (BlockState) a[1]);
+                BlockState state = (BlockState) a[1];
+                // The temple gets its moss at random, so a pattern here would mislead.
+                if (state.is(Blocks.MOSSY_COBBLESTONE)) state = Blocks.COBBLESTONE.defaultBlockState();
+                world.put(((BlockPos) a[0]).immutable(), state);
                 yield true;
             }
             case "getBlockState" -> {
@@ -51,6 +74,7 @@ public class ExtractPyramid {
             }
             case "getFluidState" -> Blocks.AIR.defaultBlockState().getFluidState();
             case "getHeightmapPos" -> ((BlockPos) a[1]).atY(GROUND);
+            case "getChunk" -> chunk;
             case "getMinY" -> -64;
             case "getMaxY" -> 319;
             case "getRandom" -> RandomSource.create(0);
@@ -61,12 +85,24 @@ public class ExtractPyramid {
         WorldGenLevel level = (WorldGenLevel) Proxy.newProxyInstance(
             WorldGenLevel.class.getClassLoader(), new Class<?>[] {WorldGenLevel.class}, handler);
 
-        DesertPyramidPiece piece = new DesertPyramidPiece(RandomSource.create(0), 0, 0);
-        piece.setOrientation(facing); // it is square, so its box stays the same
+        // The direction is drawn at random and decides the box, so draw until it is right.
+        ScatteredFeaturePiece piece;
+        long seed = 0;
+        do {
+            piece = PIECES.get(name).apply(RandomSource.create(seed++));
+        } while (piece.getOrientation() != facing);
+        if (piece instanceof SwampHutPiece) {
+            // Otherwise it spawns a witch and a cat, which needs a real world.
+            for (String field : List.of("spawnedWitch", "spawnedCat")) {
+                Field spawned = SwampHutPiece.class.getDeclaredField(field);
+                spawned.setAccessible(true);
+                spawned.setBoolean(piece, true);
+            }
+        }
         BoundingBox everywhere = new BoundingBox(-100, -64, -100, 100, 319, 100);
         piece.postProcess(level, null, null, RandomSource.create(0), everywhere, new ChunkPos(0, 0), BlockPos.ZERO);
 
-        // What lies below the floor is out of sight, and partly random.
+        // What lies below the floor is out of sight, or depends on the ground.
         int floor = piece.getBoundingBox().minY();
         world.keySet().removeIf(pos -> pos.getY() < floor);
 
@@ -93,10 +129,9 @@ public class ExtractPyramid {
         root.put("palette", states);
         root.put("blocks", blocks);
 
-        Path output = Path.of(args[0]);
         Files.createDirectories(output.toAbsolutePath().getParent());
         NbtIo.writeCompressed(root, output);
-        System.out.println(blocks.size() + " blocks, size " + size[0] + "x" + size[1] + "x" + size[2]);
+        System.out.println(name + ": " + blocks.size() + " blocks, size " + size[0] + "x" + size[1] + "x" + size[2]);
     }
 
     static ListTag numbers(int[] values) {

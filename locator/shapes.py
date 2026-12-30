@@ -8,7 +8,8 @@ HIDDEN = {"air", "cave_air", "structure_void", "structure_block"}
 FULL = ((0, 0, 0), (1, 1, 1))
 _POST = ((0.35, 0, 0.35), (0.65, 1, 0.65))
 _POST_ENDINGS = ("_fence", "_wall", "iron_bars", "lantern", "torch")
-_PLANTS = ("dandelion", "short_grass", "tall_grass", "potted_cactus", "potted_dead_bush")
+_PLANTS = ("dandelion", "short_grass", "tall_grass", "potted_cactus", "potted_dead_bush",
+           "potted_red_mushroom")  # fmt: skip
 _THIN = 0.19
 # A door or open trapdoor sits on the side opposite to where it faces.
 _PANELS = {

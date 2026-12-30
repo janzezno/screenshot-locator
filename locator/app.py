@@ -44,7 +44,9 @@ STRUCTURES = {
     "pillager_outpost": ("pillager_outposts", "watchtower*.nbt"),
     "village": ("villages", "**/town_centers/*.nbt"),
     "igloo": ("igloos", "top.nbt"),  # the basement is out of sight
-    "desert_pyramid": ("desert_pyramids", "*.nbt"),  # made by tools/extract_pyramid.sh
+    "desert_pyramid": ("desert_pyramids", "*.nbt"),  # this and the next two: tools/extract_structures.sh
+    "jungle_temple": ("jungle_temples", "*.nbt"),
+    "swamp_hut": ("swamp_huts", "*.nbt"),
 }
 MAX_RADIUS = 32  # chunks; memory and time grow with the square of this
 MAX_POINTS = 100
@@ -188,6 +190,19 @@ def _read_sightings(body, templates, data):
 
 def _middles(blocks, template):
     return np.array([block_middle(template.blocks[block]) for block in blocks])
+
+
+def _same_on_other_side(blocks, template):
+    """Whether the blocks look the same on the other side of the template.
+
+    If not, such as the window of a swamp hut, the user knew which side it is.
+    """
+    width = template.size[0]
+    for x, y, z in blocks:
+        other = template.blocks.get((width - 1 - x, y, z))
+        if other is None or other.name != template.blocks[x, y, z].name:
+            return False
+    return True
 
 
 def _describe(candidate, camera, blocks, pixels, template, frame_height):
@@ -363,13 +378,14 @@ def create_app(data=DATA):
         """Candidates and doubts for clicks on known blocks of one template."""
         structure = templates[name]
         rules = rules_for(structure, template.size)
+        flip = rules.symmetric and _same_on_other_side(blocks, template)
         solution = solve(
             blocks=blocks,
             pixels=pixels,
             rules=rules,
             spread=open_spread(structure),
             middles=_middles(blocks, template),
-            flip_width=template.size[0] if rules.symmetric else None,
+            flip_width=template.size[0] if flip else None,
             **view,
         )
         doubts = list(solution.doubts)
