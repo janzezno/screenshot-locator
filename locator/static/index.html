@@ -158,6 +158,11 @@
     <p id="step" class="hint" style="margin:0 0 6px"></p>
     <ol id="points"></ol>
     <button id="solve" class="main" style="margin-top:8px">Solve</button>
+    <div class="row" style="margin-top:8px">
+      <button id="saveClicks">Save clicks</button>
+      <button id="loadClicks">Load clicks</button>
+    </div>
+    <input type="file" id="clicksFile" accept=".json" aria-label="Saved clicks" hidden>
     <p id="error" class="bad" role="alert" style="margin:6px 0 0"></p>
   </section>
 
@@ -197,6 +202,7 @@ const minPoints = () => unknown() || templateMatched ? 6 : 4;
 const unknown = () => $("template").value.startsWith(UNKNOWN) ? $("template").value.slice(1) : null;
 
 let image = null;
+let imageFile = null;                      // {name, sha256} of the screenshot
 let view = { scale: 1, x: 0, y: 0 };       // screenshot pixel to canvas position
 let fitted = true;                         // false once the user zooms or pans
 let templateMatched = false;               // the matcher chose the template, not the user
@@ -278,12 +284,13 @@ function fitImage() {
 }
 
 async function loadImage(file) {
-  if (!file) return;
+  if (!file) return false;
   const again = image !== null;
-  let loaded;
-  try { loaded = await createImageBitmap(file); }
-  catch { $("error").textContent = "That file could not be opened as an image."; return; }
+  let loaded, sha256;
+  try { [loaded, sha256] = await Promise.all([createImageBitmap(file), hashOf(file)]); }
+  catch { $("error").textContent = "That file could not be opened as an image."; return false; }
   image = loaded;
+  imageFile = { name: file.name, sha256 };
   $("empty").style.display = "none";
   $("centreX").value = image.width / 2;
   $("centreY").value = image.height / 2;
@@ -298,6 +305,19 @@ async function loadImage(file) {
   fitImage();
   changed();
   readText(file);
+  return true;
+}
+
+async function hashOf(file) {
+  const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer()));
+  return [...bytes].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+// A screenshot and its saved clicks may be dropped together.
+async function openDropped(files) {
+  const clicks = files.find(f => f.name.endsWith(".json")), picture = files.find(f => f !== clicks);
+  if (picture && !await loadImage(picture)) return;
+  if (clicks) await loadClicks(clicks);
 }
 
 // Fills in position and facing, but never over something the user typed.
@@ -423,7 +443,7 @@ $("shot").addEventListener("wheel", e => {
 $("fit").addEventListener("click", () => { fitImage(); drawShot(); });
 $("file").addEventListener("change", e => loadImage(e.target.files[0]));
 addEventListener("dragover", e => e.preventDefault());
-addEventListener("drop", e => { e.preventDefault(); loadImage(e.dataTransfer.files[0]); });
+addEventListener("drop", e => { e.preventDefault(); openDropped([...e.dataTransfer.files]).catch(showError); });
 addEventListener("paste", e => {
   const file = [...e.clipboardData.files].find(f => f.type.startsWith("image/"));
   if (file) loadImage(file);
@@ -650,7 +670,8 @@ function showStep() {
     : pendingBlock ? `Now click the ${spotNames[spotKind(pendingBlock.spot)]} in the screenshot.`
     : more > 0 ? `Click a block in the screenshot, ${where}. ${more} more ${templateMatched ? "middles " : ""}needed, best at different distances.${unknown() ? " Rare blocks such as chests and gold help most." : ""}`
     : "Ready to solve. Drag a marker to correct it. More blocks make the answer safer.";
-  $("solve").disabled = !image || !points.length;
+  $("solve").disabled = $("saveClicks").disabled = !image || !points.length;
+  $("loadClicks").disabled = !image;
 }
 
 function showPoints() {
@@ -898,6 +919,100 @@ async function useTemplate(candidate) {
   templateMatched = true;
   points = named.map(({ block, name, pixel }) => ({ block, name, spot: MIDDLE, pixel }));
   changed();
+}
+
+// ---------- saving the clicks ----------
+
+const CLICKS_FORMAT = "screenshot-locator-clicks", CLICKS_VERSION = 1;
+const SAVED_FIELDS = ["xyz", "facing", "fov", "centreX", "centreY", "frameHeight", "radius"];
+
+$("saveClicks").addEventListener("click", () => {
+  const saved = {
+    format: CLICKS_FORMAT,
+    version: CLICKS_VERSION,
+    screenshot: { ...imageFile, width: image.width, height: image.height },
+    fields: Object.fromEntries(SAVED_FIELDS.map(id => [id, $(id).value])),
+    fov_measured: !!measured?.used,
+    fov_effects: effects.filter(box => box.checked).map(box => box.value),
+    template: $("template").value,
+    matched: templateMatched,
+    points,
+  };
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(saved, null, 2)], { type: "application/json" }));
+  link.download = `${imageFile.name.replace(/\.[^.]*$/, "")}.clicks.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+});
+
+$("loadClicks").addEventListener("click", () => $("clicksFile").click());
+$("clicksFile").addEventListener("change", async e => {
+  const file = e.target.files[0];
+  e.target.value = "";                     // so the same file can be chosen again
+  if (file) await loadClicks(file).catch(showError);
+});
+
+const isPair = pixel => Array.isArray(pixel) && pixel.length === 2 && pixel.every(Number.isFinite);
+
+function readSaved(text) {
+  let saved;
+  try { saved = JSON.parse(text); } catch { /* refused below */ }
+  if (saved?.format !== CLICKS_FORMAT) throw new Error("That file does not hold saved clicks.");
+  if (saved.version !== CLICKS_VERSION) throw new Error("These clicks were saved by another version of this page.");
+  const complete = saved.screenshot && Array.isArray(saved.points) && Array.isArray(saved.fov_effects)
+    && SAVED_FIELDS.every(id => typeof saved.fields?.[id] === "string")
+    && saved.points.every(p => isPair(p?.pixel));
+  if (!complete) throw new Error("The file with saved clicks is damaged.");
+  return saved;
+}
+
+// Checks everything first, so a file that can't be used leaves the page as it was.
+async function loadClicks(file) {
+  if (!image) throw new Error("Choose the screenshot first, then its saved clicks.");
+  const target = image, saved = readSaved(await file.text());
+  const { width, height, name, sha256 } = saved.screenshot;
+  if (width !== image.width || height !== image.height)
+    throw new Error(`These clicks belong to a screenshot of ${width} by ${height} pixels, but this one has ${image.width} by ${image.height}.`);
+  if (!saved.points.every(p => inImage(p.pixel))) throw new Error("The file with saved clicks is damaged.");
+
+  const id = saved.template;
+  if (![...$("template").options].some(option => option.value === id))
+    throw new Error("The template of these clicks is not in your game data.");
+  const structure = id.startsWith(UNKNOWN) ? id.slice(1) : null;
+  const known = await api(structure ? `/api/types/${structure}` : `/api/template/${id}`);
+  const restored = saved.points.map(({ block, name, spot, pixel }) => {
+    if (structure) return known.includes(name) && { name, spot: MIDDLE, pixel };
+    const found = known.blocks.find(b => same(b.pos, block));
+    return found?.spots.some(s => same(s, spot)) && { block: found.pos, name: found.name, spot, pixel };
+  });
+  if (!restored.every(Boolean)) throw new Error("Some of these blocks are not in the template of your game data.");
+
+  if (image !== target) return;            // another screenshot was loaded meanwhile
+  $("template").value = id;
+  await loadTemplate();
+  if (image !== target || $("template").value !== id) return;
+  forgetMeasurement();
+  for (const field of SAVED_FIELDS) {
+    // An empty position in the file must not hide one that the F3 text gave.
+    if (field in typed) {
+      if (!saved.fields[field].trim()) continue;
+      typed[field] = true;
+    }
+    $(field).value = saved.fields[field];
+  }
+  if (typed.xyz && typed.facing) {
+    readNumber++;                          // the F3 text is no longer needed
+    $("f3Text").textContent = "From the saved clicks.";
+    $("f3Text").classList.remove("bad");
+  }
+  if (saved.fov_measured) measured = { used: true };
+  for (const box of effects) box.checked = saved.fov_effects.includes(box.value);
+  templateMatched = saved.matched === true && !structure;
+  points = restored;
+  pendingPixel = pendingBlock = null;
+  changed();
+  if (sha256 !== imageFile.sha256)
+    $("error").textContent = `These clicks were saved for another image file, ${name}. Check that the markers are on the right blocks.`;
 }
 
 // ---------- world seed ----------

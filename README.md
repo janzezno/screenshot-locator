@@ -49,6 +49,8 @@ For a good result:
 - Choose blocks at different distances.
 - If the answer is not certain, the page may name a block to check. Drag its marker to the right place and solve again.
 
+To continue later, press **Save clicks**. It downloads a small file with your clicks and the values you entered. Load the same screenshot again, then press **Load clicks**, or drop both files on the page. The file contains the coordinates from the screenshot, so share it only if you would share those.
+
 ### World seed
 
 After solving, add the structure to the seed search. It needs at least 3 structures from one world. Five usually give one answer if a ruined portal, a shipwreck and a village are among them. The other types share a grid size, so together they tell less.

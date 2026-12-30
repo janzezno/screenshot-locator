@@ -9,3 +9,4 @@ __pycache__/
 /truth.json
 /screenshots/
 /prototype/
+*.clicks.json
