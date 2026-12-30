@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from conftest import f3_of
 
-from locator.app import DATA, _same_on_other_side, create_app
+from locator.app import DATA, _read_fov_range, _same_on_other_side, create_app
 from locator.camera import EYE_HEIGHT, Camera, fov_to_focal
 from locator.matching import TooVague
 from locator.nbt import load_template
@@ -345,6 +345,14 @@ def test_fov_effects_change_the_searched_fov(client, portal_request):
     assert not client.post("/api/solve", json=request).get_json()["certain"]
     request["fov_effects"] = ["underwater"]
     assert client.post("/api/solve", json=request).get_json()["certain"]
+
+
+@pytest.mark.parametrize(
+    "effects, limits",
+    [([], (60, 110)), (["sprinting"], (69, 126.5)), (["sprinting", "flying"], (75.9, 139.15))],
+)
+def test_fov_effects_count_without_a_fov(effects, limits):
+    assert _read_fov_range({"fov_effects": effects}) == pytest.approx(limits)
 
 
 @pytest.mark.parametrize("effects", ["flying", ["swimming"], [["flying"]]])

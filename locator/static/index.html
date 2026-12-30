@@ -186,7 +186,13 @@ const $ = id => document.getElementById(id);
 const UNKNOWN = "?";                       // starts the option value of an unknown template
 // Without a template the matcher must also find out which block each click is.
 // It only knows the middles of blocks, so other clicks don't count for it.
-const usable = () => templateMatched ? points.filter(p => spotKind(p.spot) === "middle").length : points.length;
+// Like the server, this counts a block, a place or a pixel that is clicked twice once.
+function usable() {
+  const different = values => new Set(values.map(String)).size;
+  if (unknown()) return different(points.map(p => p.pixel));
+  if (templateMatched) return different(points.filter(p => spotKind(p.spot) === "middle").map(p => p.block));
+  return Math.min(different(points.map(p => p.block)), different(points.map(p => spotPosition(p.block, p.spot))));
+}
 const minPoints = () => unknown() || templateMatched ? 6 : 4;
 const unknown = () => $("template").value.startsWith(UNKNOWN) ? $("template").value.slice(1) : null;
 
@@ -282,7 +288,7 @@ async function loadImage(file) {
   $("centreX").value = image.width / 2;
   $("centreY").value = image.height / 2;
   $("frameHeight").value = image.height;
-  points = []; pendingPixel = null;
+  points = []; pendingPixel = pendingBlock = null;
   // Values typed before the first screenshot are meant for it. Later ones belong
   // to the previous screenshot.
   if (again) for (const id of ["xyz", "facing"]) { $(id).value = ""; typed[id] = false; }
@@ -444,6 +450,7 @@ const COLOURS = [
   ["birch", 45, 40, 68], ["oak", 36, 42, 50], ["iron", 0, 0, 65], ["stone", 0, 0, 50],
 ];
 const colourOf = name => COLOURS.find(c => name.includes(c[0])) ?? ["", 200, 10, 55];
+const sentence = text => text[0].toUpperCase() + text.slice(1) + ".";
 const label = name => name.replaceAll("_", " ");
 const templateLabel = id => label(id.split("/").slice(1).filter(p => p !== "town_centers").join(", "));
 // A spot is a position in the block's box: 0 is the low side, 1 the high side.
@@ -652,7 +659,7 @@ function showPoints() {
     what.className = i === suspect ? "what bad" : "what";
     const fit = result?.candidates[shown]?.points[i];
     const block = p.block ?? fit?.block;
-    what.textContent = `${i + 1}. ${label(p.name)}${spotKind(p.spot) === "middle" ? "" : `, ${spotKind(p.spot)}`}${block ? ` (${block.join(", ")})` : ""}` + (fit ? `, ${fit.error.toFixed(1)} px off` : "") + (i === suspect ? ", check this one" : "");
+    what.textContent = `${i + 1}. ${label(p.name)}${spotKind(p.spot) === "middle" ? "" : `, ${spotKind(p.spot)}`}${block ? ` (${block.join(", ")})` : ""}` + (fit ? `, in the world at ${fit.world.join(" ")}, ${fit.error.toFixed(1)} px off` : "") + (i === suspect ? ", check this one" : "");
     remove.textContent = "Remove";
     remove.setAttribute("aria-label", `Remove block ${i + 1}`);
     remove.addEventListener("click", () => { points.splice(i, 1); changed(); });
@@ -835,14 +842,18 @@ function showResult() {
   const box = $("result"), { candidates, certain, doubts } = result;
   box.replaceChildren();
   box.hidden = false;
-  if (!candidates.length) { add(box, "p", "No possible chunk fits these blocks.", "bad"); return; }
+  if (!candidates.length) {
+    add(box, "p", "No possible chunk fits these blocks.", "bad");
+    for (const doubt of doubts) add(box, "p", sentence(doubt), "bad");
+    return;
+  }
 
   const best = candidates[shown];
   const answer = add(box, "p", `Chunk ${best.chunk.join(", ")}  `);
   answer.id = "answer";
   if (shown) add(answer, "span", `choice ${shown + 1}, not the best fit`, "bad");
   else add(answer, "span", certain ? "certain" : "not certain", certain ? "good" : "bad");
-  if (!shown) for (const doubt of doubts) add(box, "p", doubt[0].toUpperCase() + doubt.slice(1) + ".", "bad");
+  if (!shown) for (const doubt of doubts) add(box, "p", sentence(doubt), "bad");
   if (!shown && checking) add(box, "p", "Checking whether one of the blocks is off…", "hint");
   if (!shown && suspect !== null)
     add(box, "p", `Check block ${suspect + 1}, ${label(points[suspect].name)}: the other blocks agree with each other without it. Is it the right block, and is the marker on ${ { middle: "its middle", face: "the middle of that face", corner: "that corner" }[spotKind(points[suspect].spot)]}? Drag the marker or remove the block, then solve again.`, "bad");
@@ -929,9 +940,12 @@ function showFound(variants) {
     return item;
   }));
   const more = GOOD_FOUND - found.length;
+  // The other types share one grid size, so they are not independent clues.
+  const missing = ["ruined_portal", "shipwreck", "village"].filter(s => !found.some(f => f.template.startsWith(`${s}/`)));
+  const next = missing.length ? ` Most useful next: a ${missing.map(label).join(" or a ")}. The other types tell less together, because they share a grid size.` : "";
   $("seedStep").textContent = searching ? "Searching. This takes from a second to a few minutes."
-    : more > 0 ? `Solve screenshots of structures in one world, best of different types, and add each result. ${more} more needed for a safe answer.`
-    : "Ready to search. More structures make the answer safer.";
+    : more > 0 ? `Solve screenshots of structures in one world and add each result. ${more} more needed for a safe answer.${next}`
+    : `Ready to search. More structures make the answer safer.${next}`;
   $("findSeed").textContent = searching ? "Searching…" : "Find seed";
   $("findSeed").disabled = searching || found.length < MIN_FOUND;
   $("clearFound").disabled = !found.length;
@@ -987,7 +1001,7 @@ $("findSeed").addEventListener("click", async () => {
 
 function showSeed({ candidates, certain, doubts, total }) {
   const box = $("seedResult");
-  for (const doubt of doubts) add(box, "p", doubt[0].toUpperCase() + doubt.slice(1) + ".", "bad");
+  for (const doubt of doubts) add(box, "p", sentence(doubt), "bad");
   if (!candidates.length) return;
   if (total > 1) add(box, "p", `${total} seeds fit the chunks. ${certain ? "Only this one also explains the templates and rotations." : "The likeliest:"}`, "hint");
   for (const c of certain ? candidates.slice(0, 1) : candidates) {

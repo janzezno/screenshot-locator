@@ -51,7 +51,7 @@ For a good result:
 
 ### World seed
 
-After solving, add the structure to the seed search. It needs at least 3 structures from one world. Five of different types usually give one answer.
+After solving, add the structure to the seed search. It needs at least 3 structures from one world. Five usually give one answer if a ruined portal, a shipwreck and a village are among them. The other types share a grid size, so together they tell less.
 
 ## Limits
 

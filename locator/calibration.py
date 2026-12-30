@@ -9,7 +9,7 @@ from .camera import calibrate_focal, focal_to_fov
 REACH = 5.0  # blocks; the game outlines nothing further away
 TOP_STEP = 1 / 16  # block tops, such as snow layers and slabs, lie on this grid
 FOV_LIMITS = (30, 130)
-MAX_RMS = 4.0  # pixels; an outline can be clicked more exactly than a block centre
+MAX_RMS = 4.0  # pixels in a 1080 high frame; an outline can be clicked more exactly than a block centre
 MIN_GAP = 2.0  # how many times worse the best different answer must be
 SAME_FOV = 3.0  # degrees; answers closer than this do not contradict each other
 
@@ -84,18 +84,18 @@ def calibrate_from_outline(camera, pixels, frame_height=1080):
             if FOV_LIMITS[0] <= fov <= FOV_LIMITS[1]:
                 fits.append(Calibration(fov, focal, rms, block, turned))
     fits.sort(key=lambda fit: fit.rms)
-    return fits, _doubts(fits)
+    return fits, _doubts(fits, MAX_RMS * frame_height / 1080)
 
 
-def _doubts(fits):
+def _doubts(fits, limit):
     if not fits:
         return ["no block under the crosshair fits these corners"]
     best = fits[0]
     doubts = []
-    if best.rms > MAX_RMS:
-        doubts.append(f"the best fit is {best.rms:.1f} px off, limit {MAX_RMS:g}")
+    if best.rms > limit:
+        doubts.append(f"the best fit is {best.rms:.1f} px off, limit {limit:.1f}")
     rival = next((f for f in fits if abs(f.fov - best.fov) > SAME_FOV), None)
-    if rival and rival.rms < max(MIN_GAP * best.rms, MAX_RMS):
+    if rival and rival.rms < max(MIN_GAP * best.rms, limit):
         doubts.append(
             f"FOV {rival.fov:.0f} fits almost as well: "
             f"{rival.rms:.1f} px against {best.rms:.1f} px"

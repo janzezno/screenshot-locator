@@ -56,6 +56,18 @@ def test_careless_clicks_are_doubted(cases):
     assert calibrate_from_outline(camera_of(case), pixels)[1]
 
 
+@pytest.mark.parametrize("height", [540, 1080, 2160, 4320])
+@pytest.mark.parametrize("error, certain", [(3, True), (6, False)])
+def test_the_limit_follows_the_resolution(height, error, certain):
+    # Every corner is `error` pixels off in a 1080 high frame.
+    scale = height / 1080
+    camera = Camera((0.3, 66.62, 0.4), -30, 50, centre=(960 * scale, 540 * scale))
+    corners = [(0, 65, 1), (1, 65, 1), (1, 65, 2), (0, 65, 2)]
+    pixels = camera.project(np.array(corners, dtype=float), fov_to_focal(90, height))
+    pixels += np.array([(error, 0), (-error, 0), (error, 0), (-error, 0)]) * scale
+    assert (not calibrate_from_outline(camera, pixels, height)[1]) == certain
+
+
 def test_nothing_in_reach():
     fits, doubts = calibrate_from_outline(
         Camera((0.5, 64.5, 0.5), 0, 0), [(0, 0), (1, 0), (1, 1), (0, 1)]

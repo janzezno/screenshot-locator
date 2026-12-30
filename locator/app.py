@@ -60,7 +60,7 @@ MAX_POINTS = 100
 MAX_TYPED_POINTS = 30  # each one is compared with every block of its type
 MAX_CHECKED_POINTS = 20  # the check for a bad click solves once per click
 SHOWN_CANDIDATES = 5
-UNKNOWN_FOV = (60, 110)  # searched when the FOV is not given
+UNKNOWN_FOV = (60, 110)  # settings searched when the FOV is not given
 FOV_MARGIN = 2  # degrees around a given FOV
 MAX_CHUNK = 1_875_000  # the world border
 MAX_IMAGE_BYTES = 50_000_000
@@ -108,14 +108,13 @@ def _read_fov_range(body):
         not isinstance(e, str) or e not in FOV_EFFECTS for e in effects
     ):
         raise ValueError(f"fov_effects must be a list of {', '.join(FOV_EFFECTS)}")
+    factor = math.prod(FOV_EFFECTS[effect] for effect in set(effects))
     if body.get("fov") is None:
-        return UNKNOWN_FOV
+        return tuple(fov * factor for fov in UNKNOWN_FOV)
     (fov,) = _numbers(body, "fov", 1)
     if not FOV_LIMITS[0] <= fov <= FOV_LIMITS[1]:
         raise ValueError(f"FOV must be {FOV_LIMITS[0]} to {FOV_LIMITS[1]}")
-    for effect in set(effects):
-        fov *= FOV_EFFECTS[effect]
-    return fov - FOV_MARGIN, fov + FOV_MARGIN
+    return fov * factor - FOV_MARGIN, fov * factor + FOV_MARGIN
 
 
 def _json_object():
