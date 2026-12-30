@@ -1,0 +1,72 @@
+name: Bug report
+description: A wrong chunk, a screenshot that is not read, a setup problem or anything else that fails
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Issues are public.** Screenshots with F3 open and `.clicks.json` files contain the coordinates of your world, and those can lead to its seed. Attach them only if you are fine with sharing that. A new test world is the safest choice.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: Say what you did, what you expected and what you got. Paste the error message from the page or the terminal, if there is one.
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: Where does it go wrong?
+      options:
+        - Setup or get_data.py
+        - Reading the F3 text
+        - Solving (wrong chunk, or no answer)
+        - Seed search
+        - Something else
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Linux
+        - Windows
+        - macOS
+    validations:
+      required: true
+  - type: input
+    id: python
+    attributes:
+      label: Python version
+      placeholder: "3.12"
+  - type: input
+    id: screenshot-version
+    attributes:
+      label: Minecraft version of the screenshot
+      placeholder: "1.21.1"
+  - type: input
+    id: data-version
+    attributes:
+      label: Minecraft version used to fill data/
+      description: The newest release you had installed, unless you used --version.
+      placeholder: "26.3"
+  - type: dropdown
+    id: structure
+    attributes:
+      label: Structure
+      options:
+        - Ruined portal
+        - Shipwreck
+        - Village
+        - Pillager outpost
+        - Igloo
+        - Desert pyramid
+        - Jungle temple
+        - Swamp hut
+  - type: input
+    id: fov
+    attributes:
+      label: FOV and effects
+      description: The FOV from the game settings, and whether you were underwater, flying or sprinting.
+      placeholder: "70, sprinting"

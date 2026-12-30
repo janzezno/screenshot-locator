@@ -4,6 +4,10 @@ Find the exact chunk of a Minecraft structure from one screenshot with the F3 sc
 
 You click a few blocks of the structure in the screenshot and say which blocks they are. The tool then tries every chunk, rotation and height that the game allows and shows the ones that fit. If another place fits almost as well, it says "not certain" instead of guessing. With several structures from the same world, it can also find the world seed.
 
+<!-- Save the picture as docs/solved.png, then remove this comment's markers. Use a test world: F3 shows coordinates.
+![A solved screenshot, with the structure drawn over it and the chunk shown](docs/solved.png)
+-->
+
 It runs as a web page on your own computer. Screenshots are not uploaded anywhere.
 
 **Supported structures:** ruined portals, shipwrecks, villages (the town centre), pillager outposts, igloos, desert pyramids, jungle temples and swamp huts.

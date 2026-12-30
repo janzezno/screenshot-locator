@@ -5,6 +5,11 @@ on: [push, pull_request]
 permissions:
   contents: read
 
+# A new push stops the older run of the same branch, so it doesn't wait for a free machine.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     strategy:
