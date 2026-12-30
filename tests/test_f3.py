@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from conftest import f3_of
+from conftest import f3_of, private
 from PIL import Image, ImageDraw
 
 from locator.f3 import _render, _resize, read_f3
@@ -19,7 +19,7 @@ def test_screenshots_are_read_exactly(root, cases, name):
 
 
 def test_covered_text_is_not_guessed(root):
-    reading = read_f3(Image.open(root / "screenshots/02.png"))
+    reading = read_f3(Image.open(private(root / "screenshots/02.png")))
     assert (reading.xyz, reading.facing) == (None, None)
     assert len(reading.problems) == 2
 

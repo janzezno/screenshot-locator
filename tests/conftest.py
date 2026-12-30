@@ -25,6 +25,18 @@ def f3_of(case):
     }
 
 
+def pytest_sessionstart(session):
+    if not (ROOT / "data/structure_set").exists():
+        pytest.exit("data/ is missing: run python3 tools/get_data.py first", returncode=1)
+
+
+def private(path):
+    """A file with real coordinates. Those are not published, so their tests are skipped."""
+    if not path.exists():
+        pytest.skip(f"{path.name} is not published")
+    return path
+
+
 @pytest.fixture
 def root():
     return ROOT
@@ -32,5 +44,5 @@ def root():
 
 @pytest.fixture
 def cases():
-    data = json.loads((ROOT / "truth.json").read_text())
+    data = json.loads(private(ROOT / "truth.json").read_text())
     return {case["id"]: case for case in data["cases"]}

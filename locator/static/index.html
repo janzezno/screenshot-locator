@@ -705,7 +705,7 @@ async function api(url, body) {
 const errorText = error => error instanceof TypeError ? "The server is not running." : error.message;
 const showError = error => { $("error").textContent = errorText(error); };
 
-// Takes "1 / 2 / 3" as well as a whole F3 line such as "Facing: west (...) (101.3 / 14.3)".
+// Takes "1 / 2 / 3" as well as a whole F3 line such as "Facing: west (...) (95.0 / 12.5)".
 function readNumbers(id, count, name) {
   const found = $(id).value.match(/-?\d+(\.\d+)?/g) ?? [];
   if (found.length !== count) {

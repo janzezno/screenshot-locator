@@ -544,7 +544,10 @@ def create_app(data=DATA):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--port", type=int, default=5000)
-    create_app().run(host="127.0.0.1", port=parser.parse_args().port)
+    port = parser.parse_args().port
+    if not list_templates(DATA):
+        parser.exit(1, "No structure templates found. Run python3 tools/get_data.py first.\n")
+    create_app().run(host="127.0.0.1", port=port)
 
 
 if __name__ == "__main__":

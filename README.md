@@ -1,0 +1,70 @@
+# Screenshot Locator
+
+Find the exact chunk of a Minecraft structure from one screenshot with the F3 screen open.
+
+You click a few blocks of the structure in the screenshot and say which blocks they are. The tool then tries every chunk, rotation and height that the game allows and shows the ones that fit. If another place fits almost as well, it says "not certain" instead of guessing. With several structures from the same world, it can also find the world seed.
+
+It runs as a web page on your own computer. Screenshots are not uploaded anywhere.
+
+**Supported structures:** ruined portals, shipwrecks, villages (the town centre), pillager outposts, igloos, desert pyramids, jungle temples and swamp huts.
+
+## Setup
+
+You need:
+
+- Linux and Python 3.14 (older versions and other systems are not tested)
+- Minecraft Java 26.2, installed by the official launcher
+- `gcc`, only for the seed search
+
+```sh
+git clone https://github.com/janzezno/screenshot-locator.git
+cd screenshot-locator
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python tools/get_data.py
+.venv/bin/python -m locator.app
+```
+
+Then open http://127.0.0.1:5000.
+
+`get_data.py` copies the structure files out of your own game into `data/`. They belong to Mojang, so they are not in this repository. If your game is not in `~/.minecraft`, set `MINECRAFT_DIR`.
+
+## Use
+
+1. Load a screenshot. Position and facing are read from the F3 text; type them in if that fails.
+2. Enter the FOV from the game settings, and tick underwater, flying or sprinting if they apply. If you don't know the FOV, leave it empty.
+3. Choose the structure and its template. If you don't know the template, choose "template unknown".
+4. Click a block in the screenshot, then the same block in the 3D view. With an unknown template, pick the block's type instead. You need at least 4 blocks, or 6 for a certain answer with an unknown template.
+5. Press **Solve**. The page shows the chunk and draws the structure over your screenshot, so you can check it.
+
+For a good result:
+
+- Click the middle of the whole block, not of the side you see. This is the main source of error, mostly for near blocks.
+- Choose blocks at different distances.
+- If the answer is not certain, the page may name a block to check. Drag its marker to the right place and solve again.
+
+### World seed
+
+After solving, add the structure to the seed search. It needs at least 3 structures from one world. Five of different types usually give one answer.
+
+## Limits
+
+- Made and tested for Java 26.2, with the default font and English F3 text.
+- By default it searches 16 chunks around the player, and 32 at most.
+- "Certain" is about the chunk. The rotation can be wrong for buildings that look alike from several sides.
+- Pillager outposts have only been tested on one real screenshot, which was not certain.
+
+Please don't use this to find players on a live stream, or on servers whose rules forbid it.
+
+## Tests
+
+```sh
+.venv/bin/pip install pytest
+.venv/bin/python -m pytest
+```
+
+Tests with real screenshots are skipped, because the screenshots and their coordinates are not published.
+
+## License
+
+[MIT](LICENSE). Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.

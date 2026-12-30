@@ -4,6 +4,7 @@ from threading import Thread
 
 import numpy as np
 import pytest
+from conftest import private
 
 from locator.app import create_app, list_templates
 from locator.placement import BUILT_IN_CODE
@@ -232,7 +233,7 @@ def test_real_screenshots_give_the_known_seed(root):
     """Nine structures in the user's own world; the answer stays in truth.json."""
     import json
 
-    truth = json.loads((root / "truth.json").read_text())
+    truth = json.loads(private(root / "truth.json").read_text())
     structures = truth["seed_test"]["structures"]
     client = create_app().test_client()
     reply = client.post("/api/seed", json={"structures": structures}).get_json()
