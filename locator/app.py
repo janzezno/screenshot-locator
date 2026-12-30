@@ -17,7 +17,7 @@ from PIL import Image
 from .calibration import FOV_LIMITS, calibrate_from_outline
 from .camera import FOV_EFFECTS, Camera, focal_to_fov
 from .f3 import read_f3
-from .matching import blocks_by_type, match
+from .matching import TooVague, block_type, blocks_by_type, match
 from .nbt import load_template
 from .placement import load_spread, rules_for
 from .seed import (
@@ -248,6 +248,36 @@ def create_app(data=DATA):
     def types_of(structure):
         return sorted({t for _, kinds in typed_templates(structure).values() for t in kinds})
 
+    def doubts_without_template(structure, template, blocks, pixels, chunk, **options):
+        """Doubts that remain about `chunk` when all templates are compared.
+
+        The labelled solver sees one template. If the matcher chose it, a good fit
+        doesn't rule out the others.
+        """
+        clicks = {}  # the matcher needs a different block for each click
+        for block, pixel in zip(blocks, pixels):
+            kind = block_type(structure, template.blocks[block].name)
+            if kind is not None:
+                clicks.setdefault(block, (kind, pixel))
+        if not clicks:
+            return ["none of these blocks can be compared with the other templates"]
+        types, pixels = zip(*list(clicks.values())[:MAX_TYPED_POINTS])
+        try:
+            matching = match(
+                types=types,
+                pixels=pixels,
+                templates=typed_templates(structure),
+                spread=open_spread(structure),
+                **options,
+            )
+        except TooVague as error:
+            return [str(error)]
+        doubts = list(matching.doubts)
+        if matching.matches and matching.matches[0].candidate.chunk != chunk:
+            other = matching.matches[0]
+            doubts.append(f"{other.template} in chunk {other.candidate.chunk} fits better")
+        return doubts
+
     @app.errorhandler(ValueError)
     def bad_input(error):
         return jsonify(error=str(error)), 400
@@ -313,25 +343,39 @@ def create_app(data=DATA):
             raise ValueError("choose a template")
         template = open_template(name)
         blocks, pixels = _read_points(body, template)
+        matched = body.get("matched", False)  # whether the matcher chose the template
+        if not isinstance(matched, bool):
+            raise ValueError("matched must be true or false")
         camera, frame_height = _read_camera(body)
-        radius = _read_radius(body)
+        view = {
+            "camera": camera,
+            "frame_height": frame_height,
+            "fov_range": _read_fov_range(body),
+            "radius": _read_radius(body),
+        }
         structure = templates[name]
         rules = rules_for(structure, template.size)
         solution = solve(
-            camera,
-            blocks,
-            pixels,
-            rules,
-            open_spread(structure),
+            blocks=blocks,
+            pixels=pixels,
+            rules=rules,
+            spread=open_spread(structure),
             middles=_middles(blocks, template),
-            frame_height=frame_height,
-            fov_range=_read_fov_range(body),
-            radius=radius,
             flip_width=template.size[0] if rules.symmetric else None,
+            **view,
         )
+        doubts = list(solution.doubts)
+        if matched and solution.best:
+            doubts += [
+                f"with all templates compared: {doubt}"
+                for doubt in doubts_without_template(
+                    structure, template, blocks, pixels, solution.best.chunk, **view
+                )
+                if doubt not in solution.doubts
+            ]
         return jsonify(
-            certain=solution.certain,
-            doubts=solution.doubts,
+            certain=not doubts,
+            doubts=doubts,
             candidates=[
                 _describe(c, camera, blocks, pixels, template, frame_height)
                 for c in solution.candidates[:SHOWN_CANDIDATES]

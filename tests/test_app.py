@@ -2,6 +2,7 @@ import pytest
 from conftest import f3_of
 
 from locator.app import create_app
+from locator.matching import TooVague
 
 PORTAL = "ruined_portal/portal_9"
 
@@ -98,6 +99,7 @@ def test_solving_the_pyramid_from_either_side(client, cases, other_side):
     "change, message",
     [
         ({"template": "../../truth"}, "template"),
+        ({"matched": 1}, "matched"),
         ({"template": None}, "template"),
         ({"xyz": [1, 2]}, "xyz"),
         ({"xyz": [1, 2, "3"]}, "xyz"),
@@ -157,6 +159,47 @@ def test_matching_portal_9(client, cases, match_request):
         p["block"] for p in cases["portal_9"]["points"]
     ]
     assert best["faces"]
+
+
+@pytest.fixture
+def portal_7_request(cases):
+    case = cases["portal_7"]
+    return {
+        "template": "ruined_portal/portal_7",
+        **f3_of(case),
+        "centre": [960, 540],
+        "frame_height": [1080],
+        "radius": [16],
+        "points": [{"block": p["block"], "pixel": p["pixel"]} for p in case["points"]],
+    }
+
+
+def test_a_matched_template_keeps_the_doubts_of_the_matcher(client, cases, portal_7_request):
+    # Alone, this template looks certain. Compared with the others it is not.
+    chosen = client.post("/api/solve", json=portal_7_request).get_json()
+    assert chosen["certain"], chosen["doubts"]
+    matched = client.post("/api/solve", json=portal_7_request | {"matched": True}).get_json()
+    assert not matched["certain"]
+    assert all("all templates" in doubt for doubt in matched["doubts"])
+    assert matched["candidates"] == chosen["candidates"]
+    assert matched["candidates"][0]["chunk"] == cases["portal_7"]["expect"]["chunk"]
+
+
+def test_a_matched_template_can_be_certain(client, portal_request):
+    # The same block twice must not make the matcher look for two of them.
+    portal_request["points"].append(portal_request["points"][0])
+    result = client.post("/api/solve", json=portal_request | {"matched": True}).get_json()
+    assert result["certain"], result["doubts"]
+
+
+def test_a_failed_comparison_is_a_doubt(client, portal_7_request, monkeypatch):
+    def too_vague(**options):
+        raise TooVague()
+
+    monkeypatch.setattr("locator.app.match", too_vague)
+    result = client.post("/api/solve", json=portal_7_request | {"matched": True}).get_json()
+    assert not result["certain"]
+    assert "too common" in result["doubts"][0]
 
 
 @pytest.mark.parametrize(
