@@ -4,7 +4,15 @@ import pytest
 from locator.camera import Camera
 from locator.nbt import Block, Template
 from locator.placement import Orientation
-from locator.shapes import FULL, block_box, projected_faces
+from locator.shapes import (
+    FULL,
+    MIDDLE,
+    block_box,
+    block_middle,
+    click_spots,
+    projected_faces,
+    spot_position,
+)
 from locator.solver import Candidate
 
 CAMERA = Camera((0.5, 0.5, -5.0), 0, 0)  # looks along +Z
@@ -60,3 +68,23 @@ def test_slab_boxes():
     assert block_box(Block((0, 0, 0), "oak_slab", {"type": "top"}))[0] == (0, 0.5, 0)
     assert block_box(Block((0, 0, 0), "oak_slab", {"type": "double"})) == FULL
     assert block_box(Block((0, 0, 0), "oak_planks")) == FULL
+
+
+def test_spots_of_a_slab():
+    slab = Block((0, 0, 0), "oak_slab", {"type": "top"})
+    spots = click_spots(slab)
+    assert len(spots) == 1 + 6 + 8
+    assert spot_position(slab, (0, 0, 1)).tolist() == [0, 0.5, 1]
+    assert spot_position(slab, (0.5, 1, 0.5)).tolist() == [0.5, 1, 0.5]
+    assert (spot_position(slab, MIDDLE) == block_middle(slab)).all()
+
+
+@pytest.mark.parametrize("half, flat", [("bottom", 0), ("top", 1)])
+def test_stairs_have_corners_only_on_their_flat_side(half, flat):
+    corners = click_spots(Block((0, 0, 0), "oak_stairs", {"half": half}))[1:]
+    assert len(corners) == 4 and {y for _, y, _ in corners} == {flat}
+
+
+@pytest.mark.parametrize("name", ["chest", "oak_fence", "torch", "oak_door", "red_bed"])
+def test_rough_shapes_have_only_a_middle(name):
+    assert click_spots(Block((0, 0, 0), name)) == [MIDDLE]

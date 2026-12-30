@@ -40,6 +40,7 @@ Then open http://127.0.0.1:5000.
 For a good result:
 
 - Click the middle of the whole block, not of the side you see. This is the main source of error, mostly for near blocks.
+- If you chose a template, you can click corners or the middles of faces instead: switch above the 3D view. A dot there shows which one you picked.
 - Choose blocks at different distances.
 - If the answer is not certain, the page may name a block to check. Drag its marker to the right place and solve again.
 

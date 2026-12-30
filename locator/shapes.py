@@ -11,6 +11,10 @@ _POST_ENDINGS = ("_fence", "_wall", "iron_bars", "lantern", "torch")
 _PLANTS = ("dandelion", "short_grass", "tall_grass", "potted_cactus", "potted_dead_bush",
            "potted_red_mushroom")  # fmt: skip
 _THIN = 0.19
+# The box of these is only roughly their shape, so its corners are not on the block.
+_ROUGH = {"bell", "cauldron", "chest", "dirt_path", "jigsaw", "lava", "vine", "water"}
+_ROUGH_ENDINGS = ("_door", "_wall_banner", "_bed")
+MIDDLE = (0.5, 0.5, 0.5)
 # A door or open trapdoor sits on the side opposite to where it faces.
 _PANELS = {
     "north": ((0, 0, 1 - _THIN), (1, 1, 1)),
@@ -64,6 +68,33 @@ def block_middle(block):
     A trapdoor or a slab is not in the middle of its cell.
     """
     return np.mean(block_box(block), axis=0)
+
+
+def click_spots(block):
+    """Where a click on the block can be: its middle, a face's middle or a corner.
+
+    Each is a position in the block's box, from 0 at the low side to 1 at the high
+    side. Blocks that don't fill their box have only the middle.
+    """
+    name = block.name
+    if name in _ROUGH or name.endswith(_ROUGH_ENDINGS) or block_box(block) == _POST:
+        return [MIDDLE]
+    corners = [(x, y, z) for x in (0, 1) for y in (0, 1) for z in (0, 1)]
+    if name.endswith("_stairs"):  # only the flat side has all of its corners
+        flat = 1 if block.properties.get("half") == "top" else 0
+        return [MIDDLE, *(corner for corner in corners if corner[1] == flat)]
+    faces = [
+        tuple(side if i == axis else 0.5 for i in range(3))
+        for axis in range(3)
+        for side in (0, 1)
+    ]
+    return [MIDDLE, *faces, *corners]
+
+
+def spot_position(block, spot):
+    """Where in its cell a spot from `click_spots` is."""
+    low, high = np.array(block_box(block), dtype=float)
+    return low + np.array(spot) * (high - low)
 
 
 def projected_faces(camera, candidate, template):

@@ -127,3 +127,14 @@ def test_clicks_on_the_middle_of_thin_blocks():
     best = solve(camera, BLOCKS, pixels, RULES, ANYWHERE, middles=middles, radius=4).best
     assert (best.chunk, best.origin_y) == ((1, 1), 64)
     assert best.rms < 0.1
+
+
+def test_a_corner_shared_by_blocks_counts_once():
+    # Four blocks meet in this corner, but it is still one place.
+    blocks = [(1, 0, 0), (0, 0, 0), (1, 0, 1), (0, 0, 1)]
+    corners = [(0, 0, 1), (1, 0, 1), (0, 0, 0), (1, 0, 0)]
+    camera, _ = view((16, 64, 16))
+    solution = solve(
+        camera, blocks, [[900, 500]] * 4, RULES, ANYWHERE, middles=corners, radius=2
+    )
+    assert "only 1 different blocks, need 4" in solution.doubts

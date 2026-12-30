@@ -31,7 +31,14 @@ from .seed import (
     typed_seed,
     world_seeds,
 )
-from .shapes import block_box, block_middle, projected_faces, visible_blocks
+from .shapes import (
+    MIDDLE,
+    block_box,
+    click_spots,
+    projected_faces,
+    spot_position,
+    visible_blocks,
+)
 from .solver import MIN_POINTS, solve
 from .suspect import suspect_click
 
@@ -119,6 +126,7 @@ def _json_object():
 
 
 def _read_points(data, template):
+    """Blocks, the spot clicked on each (see `click_spots`) and pixels."""
     points = data.get("points")
     if not isinstance(points, list) or not 1 <= len(points) <= MAX_POINTS:
         raise ValueError(f"points must be a list of 1 to {MAX_POINTS} items")
@@ -128,7 +136,11 @@ def _read_points(data, template):
     for block in blocks:
         if block not in template.blocks:
             raise ValueError(f"block {block} is not in the template")
-    return blocks, [_numbers(point, "pixel", 2) for point in points]
+    spots = [tuple(_numbers({"spot": list(MIDDLE)} | point, "spot", 3)) for point in points]
+    for block, spot in zip(blocks, spots):
+        if spot not in click_spots(template.blocks[block]):
+            raise ValueError(f"block {block} can't be clicked at spot {spot}")
+    return blocks, spots, [_numbers(point, "pixel", 2) for point in points]
 
 
 def _read_typed_points(data, known_types):
@@ -188,8 +200,9 @@ def _read_sightings(body, templates, data):
     return sightings
 
 
-def _middles(blocks, template):
-    return np.array([block_middle(template.blocks[block]) for block in blocks])
+def _positions(blocks, spots, template):
+    """Where in its cell each block was clicked."""
+    return np.array([spot_position(template.blocks[b], s) for b, s in zip(blocks, spots)])
 
 
 def _same_on_other_side(blocks, template):
@@ -205,14 +218,14 @@ def _same_on_other_side(blocks, template):
     return True
 
 
-def _describe(candidate, camera, blocks, pixels, template, frame_height):
-    middles = np.array(blocks) + _middles(blocks, template)
+def _describe(candidate, camera, blocks, spots, pixels, template, frame_height):
+    clicked = np.array(blocks) + _positions(blocks, spots, template)
     if candidate.flipped:
         width = template.size[0]
         blocks = [(width - 1 - x, y, z) for x, y, z in blocks]
-        middles = np.array([width, 0, 0]) + middles * [-1, 1, 1]
+        clicked = np.array([width, 0, 0]) + clicked * [-1, 1, 1]
     projected = candidate.camera(camera).project(
-        candidate.world_points(middles), candidate.focal
+        candidate.world_points(clicked), candidate.focal
     )
     placed = candidate.world_blocks(list(template.blocks))
     return {
@@ -265,19 +278,22 @@ def create_app(data=DATA):
     def types_of(structure):
         return sorted({t for _, kinds in typed_templates(structure).values() for t in kinds})
 
-    def doubts_without_template(structure, template, blocks, pixels, chunk, **options):
+    def doubts_without_template(
+        structure, template, blocks, spots, pixels, chunk, **options
+    ):
         """Doubts that remain about `chunk` when all templates are compared.
 
         The labelled solver sees one template. If the matcher chose it, a good fit
-        doesn't rule out the others.
+        doesn't rule out the others. The matcher only knows the middles of blocks, so
+        clicks on corners and faces can't help here.
         """
         clicks = {}  # the matcher needs a different block for each click
-        for block, pixel in zip(blocks, pixels):
+        for block, spot, pixel in zip(blocks, spots, pixels):
             kind = block_type(structure, template.blocks[block].name)
-            if kind is not None:
+            if kind is not None and spot == MIDDLE:
                 clicks.setdefault(block, (kind, pixel))
         if not clicks:
-            return ["none of these blocks can be compared with the other templates"]
+            return ["no block with its middle clicked can be compared with the other templates"]
         types, pixels = zip(*list(clicks.values())[:MAX_TYPED_POINTS])
         try:
             matching = match(
@@ -316,7 +332,12 @@ def create_app(data=DATA):
             size=template.size,
             can_mirror=rules_for(templates[name], template.size).can_mirror,
             blocks=[
-                {"pos": block.pos, "name": block.name, "box": block_box(block)}
+                {
+                    "pos": block.pos,
+                    "name": block.name,
+                    "box": block_box(block),
+                    "spots": click_spots(block),
+                }
                 for block in visible_blocks(template)
             ],
         )
@@ -363,18 +384,18 @@ def create_app(data=DATA):
         }
 
     def read_labelled(body):
-        """Template name, template, blocks, pixels and whether the matcher chose it."""
+        """Template name, template, blocks, spots, pixels, whether the matcher chose it."""
         name = body.get("template")
         if not isinstance(name, str) or name not in templates:
             raise ValueError("choose a template")
         template = open_template(name)
-        blocks, pixels = _read_points(body, template)
+        blocks, spots, pixels = _read_points(body, template)
         matched = body.get("matched", False)
         if not isinstance(matched, bool):
             raise ValueError("matched must be true or false")
-        return name, template, blocks, pixels, matched
+        return name, template, blocks, spots, pixels, matched
 
-    def solve_labelled(name, template, blocks, pixels, matched, view):
+    def solve_labelled(name, template, blocks, spots, pixels, matched, view):
         """Candidates and doubts for clicks on known blocks of one template."""
         structure = templates[name]
         rules = rules_for(structure, template.size)
@@ -384,7 +405,7 @@ def create_app(data=DATA):
             pixels=pixels,
             rules=rules,
             spread=open_spread(structure),
-            middles=_middles(blocks, template),
+            middles=_positions(blocks, spots, template),
             flip_width=template.size[0] if flip else None,
             **view,
         )
@@ -393,7 +414,7 @@ def create_app(data=DATA):
             doubts += [
                 f"with all templates compared: {doubt}"
                 for doubt in doubts_without_template(
-                    structure, template, blocks, pixels, solution.best.chunk, **view
+                    structure, template, blocks, spots, pixels, solution.best.chunk, **view
                 )
                 if doubt not in solution.doubts
             ]
@@ -418,15 +439,17 @@ def create_app(data=DATA):
     @app.post("/api/solve")
     def solve_points():
         body = _json_object()
-        name, template, blocks, pixels, matched = read_labelled(body)
+        name, template, blocks, spots, pixels, matched = read_labelled(body)
         view = read_view(body)
         camera, frame_height = view["camera"], view["frame_height"]
-        candidates, doubts = solve_labelled(name, template, blocks, pixels, matched, view)
+        candidates, doubts = solve_labelled(
+            name, template, blocks, spots, pixels, matched, view
+        )
         return jsonify(
             certain=not doubts,
             doubts=doubts,
             candidates=[
-                _describe(c, camera, blocks, pixels, template, frame_height)
+                _describe(c, camera, blocks, spots, pixels, template, frame_height)
                 for c in candidates[:SHOWN_CANDIDATES]
             ],
         )
@@ -447,8 +470,9 @@ def create_app(data=DATA):
         candidates = []
         for found in matching.matches[:SHOWN_CANDIDATES]:
             template = open_template(found.template)
+            middles = [MIDDLE] * len(pixels)
             described = _describe(
-                found.candidate, camera, found.blocks, pixels, template, frame_height
+                found.candidate, camera, found.blocks, middles, pixels, template, frame_height
             )
             for point, block in zip(described["points"], found.blocks):
                 point |= {"block": block, "name": template.blocks[block].name}
@@ -481,14 +505,12 @@ def create_app(data=DATA):
                 found = [m.candidate for m in matching.matches]
                 return found[0].rms if found else math.inf, not matching.doubts
         else:
-            name, template, blocks, pixels, matched = read_labelled(body)
+            name, template, blocks, spots, pixels, matched = read_labelled(body)
             needed = MIN_CLICKS if matched else MIN_POINTS
 
             def judge(kept):
-                some_blocks, some_pixels = [blocks[i] for i in kept], [pixels[i] for i in kept]
-                found, doubts = solve_labelled(
-                    name, template, some_blocks, some_pixels, matched, view
-                )
+                some = ([values[i] for i in kept] for values in (blocks, spots, pixels))
+                found, doubts = solve_labelled(name, template, *some, matched, view)
                 return found[0].rms if found else math.inf, not doubts
 
         if not needed < len(pixels) <= MAX_CHECKED_POINTS:

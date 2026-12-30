@@ -131,8 +131,8 @@ def solve(
     """Rank start chunks by how well they explain the labelled blocks.
 
     `blocks` are template block indices and `pixels` the screenshot positions of
-    their middles. `middles` is where in its cell each block's middle is, one for all
-    or shape (n, 3). `radius` is the search distance in chunks.
+    the clicks on them. `middles` is where in its cell each block was clicked, usually
+    its middle: one for all or shape (n, 3). `radius` is the search distance in chunks.
 
     While the player turns, the picture and the F3 text can be a few degrees
     apart, so the yaw may differ from F3 by up to `max_yaw_error`.
@@ -171,7 +171,9 @@ def solve(
     if candidates and max_yaw_error > 0:
         # The rest stay out of the result: they are ranked by a rougher error.
         candidates = search([c.chunk for c in candidates[:REFINED_CHUNKS]], FINE_YAW_STEP)
-    point_count = len(np.unique(blocks, axis=0))
+    # Blocks that touch share corners, and one place clicked twice says nothing new.
+    places = np.unique(np.round(np.broadcast_to(clicked, blocks.shape), 3), axis=0)
+    point_count = min(len(np.unique(blocks, axis=0)), len(places))
     return Solution(candidates, _doubts(candidates, point_count, frame_height))
 
 

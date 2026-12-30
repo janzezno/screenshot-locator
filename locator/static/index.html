@@ -59,6 +59,8 @@
   #types button { width: auto; }
   #types button[aria-pressed=true] { background: #fff; color: #000; }
   [hidden] { display: none !important; }
+  #spots { display: flex; flex-wrap: wrap; gap: 0 14px; margin-top: 8px; color: var(--dim); }
+  #spots label { margin-top: 0; }
   #blockName { min-height: 1.45em; margin: 6px 0 0; }
   ol { margin: 0; padding: 0; list-style: none; }
   #points li { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
@@ -125,7 +127,7 @@
     </details>
   </section>
   <div id="shotBox">
-    <canvas id="shot" aria-label="Screenshot. Click the centre of a block."></canvas>
+    <canvas id="shot" aria-label="Screenshot. Click a block."></canvas>
     <button id="fit" hidden>Whole picture</button>
     <div id="empty"><strong>Drop, paste or choose a screenshot</strong><span>It stays on this computer.</span></div>
   </div>
@@ -138,6 +140,12 @@
     <select id="template" aria-label="Structure template"></select>
     <div id="types" role="group" aria-label="Block types" hidden></div>
     <div id="modelBox">
+    <div id="spots" role="radiogroup" aria-label="What your clicks point at">
+      <span>Clicks point at the</span>
+      <label class="inline"><input type="radio" name="spot" value="middle" checked> middle</label>
+      <label class="inline"><input type="radio" name="spot" value="face"> face</label>
+      <label class="inline"><input type="radio" name="spot" value="corner"> corner</label>
+    </div>
     <canvas id="model" style="margin-top:8px" aria-label="3D view of the structure. Click a block."></canvas>
     <p id="blockName" class="hint"></p>
     <label>Show layers up to <span id="layerText"></span><input type="range" id="layer" min="0" value="0"></label>
@@ -177,6 +185,8 @@
 const $ = id => document.getElementById(id);
 const UNKNOWN = "?";                       // starts the option value of an unknown template
 // Without a template the matcher must also find out which block each click is.
+// It only knows the middles of blocks, so other clicks don't count for it.
+const usable = () => templateMatched ? points.filter(p => spotKind(p.spot) === "middle").length : points.length;
 const minPoints = () => unknown() || templateMatched ? 6 : 4;
 const unknown = () => $("template").value.startsWith(UNKNOWN) ? $("template").value.slice(1) : null;
 
@@ -187,8 +197,8 @@ let templateMatched = false;               // the matcher chose the template, no
 let model = null;                          // reply of /api/template
 let orbit = { yaw: 150, pitch: 25, zoom: 1 };
 let cells = [];                            // drawn blocks with their polygons, far to near
-let hovered = null;
-let points = [];                           // {block, name, pixel}
+let hovered = null;                        // {block, spot}; the spot is null if it can't be used
+let points = [];                           // {block, name, spot, pixel}
 let pendingPixel = null, pendingBlock = null;
 let result = null, shown = 0;
 let checking = false;                      // looking for such a click
@@ -436,6 +446,11 @@ const COLOURS = [
 const colourOf = name => COLOURS.find(c => name.includes(c[0])) ?? ["", 200, 10, 55];
 const label = name => name.replaceAll("_", " ");
 const templateLabel = id => label(id.split("/").slice(1).filter(p => p !== "town_centers").join(", "));
+// A spot is a position in the block's box: 0 is the low side, 1 the high side.
+const MIDDLE = [0.5, 0.5, 0.5];
+const spotKind = spot => ["corner", "edge", "face", "middle"][spot.filter(v => v === 0.5).length];
+const spotNames = { middle: "middle of that block", face: "middle of that face", corner: "corner" };
+const spotMode = () => document.querySelector("[name=spot]:checked").value;
 const same = (a, b) => a && b && a.every((v, i) => v === b[i]);
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
@@ -463,7 +478,7 @@ function drawModel() {
   blocks.map(b => [dot(b.pos, forward), b]).sort((a, b) => b[0] - a[0]).forEach(([, block]) => {
     const [h, s, l] = colourOf(block.name).slice(1);
     const matched = points.findIndex(p => same(p.block, block.pos));
-    const active = same(pendingBlock?.pos, block.pos), hover = hovered === block;
+    const active = same(pendingBlock?.pos, block.pos), hover = hovered?.block === block;
     const polygons = [];
     for (const [normal, corners] of facing) {
       if (block.full && solid.has(block.pos.map((v, i) => v + normal[i]).join())) continue;
@@ -475,7 +490,7 @@ function drawModel() {
       ctx.lineWidth = matched >= 0 ? 2 : 1;
       ctx.strokeStyle = matched >= 0 ? "#ffb62e" : "rgba(0, 0, 0, .45)";
       ctx.stroke();
-      polygons.push(polygon);
+      polygons.push({ polygon, corners, normal });
     }
     if (polygons.length) cells.push({ block, polygons });
   });
@@ -483,10 +498,21 @@ function drawModel() {
   ctx.font = "600 13px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
   points.forEach((p, i) => {
     if (p.block[1] > top) return;
-    const [x, y] = project(p.block.map(v => v + 0.5));
+    const [x, y] = project(spotPosition(p.block, p.spot));
     ctx.lineWidth = 3; ctx.strokeStyle = "#000"; ctx.strokeText(i + 1, x, y);
     ctx.fillStyle = "#ffb62e"; ctx.fillText(i + 1, x, y);
   });
+  // Shows which corner or face is meant.
+  for (const { pos, spot } of [pendingBlock, hovered && { pos: hovered.block.pos, spot: hovered.spot }].filter(Boolean)) {
+    if (!spot || spotKind(spot) === "middle") continue;
+    ctx.beginPath(); ctx.arc(...project(spotPosition(pos, spot)), 4.5, 0, 2 * Math.PI);
+    ctx.fillStyle = "#fff"; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = "#000"; ctx.stroke();
+  }
+}
+
+function spotPosition(pos, spot) {
+  const [low, high] = model.blocks.find(b => same(b.pos, pos)).box;
+  return pos.map((v, i) => v + low[i] + spot[i] * (high[i] - low[i]));
 }
 
 function inside([x, y], polygon) {
@@ -498,20 +524,35 @@ function inside([x, y], polygon) {
   return odd;
 }
 
-const blockAt = p => cells.findLast(c => c.polygons.some(polygon => inside(p, polygon)))?.block ?? null;
+// The block under the pointer, and the spot on it that a click would mean.
+function targetAt(p) {
+  const cell = cells.findLast(c => c.polygons.some(({ polygon }) => inside(p, polygon)));
+  if (!cell) return null;
+  const { polygon, corners, normal } = cell.polygons.find(({ polygon }) => inside(p, polygon));
+  let spot = MIDDLE;
+  if (spotMode() === "face") spot = normal.map(v => 0.5 + v / 2);
+  if (spotMode() === "corner") {
+    const distances = polygon.map(([x, y]) => Math.hypot(x - p[0], y - p[1]));
+    spot = corners[distances.indexOf(Math.min(...distances))];
+  }
+  return { block: cell.block, spot: cell.block.spots.some(s => same(s, spot)) ? spot : null };
+}
 
-function hover(block) {
-  if (block === hovered) return;
-  hovered = block;
-  $("blockName").textContent = block ? `${label(block.name)} (${block.pos.join(", ")})` : "Drag to turn, scroll to zoom.";
+function hover(target) {
+  if (target?.block === hovered?.block && target?.spot?.join() === hovered?.spot?.join()) return;
+  hovered = target;
+  $("blockName").textContent = !target ? "Drag to turn, scroll to zoom."
+    : `${label(target.block.name)} (${target.block.pos.join(", ")})`
+      + (target.spot ? "" : `: this ${spotMode()} can't be used, because the 3D view shows this block only roughly`);
   drawModel();
 }
 
 onPointer($("model"), {
   click(p) {
-    const block = blockAt(p);
-    if (!block) return;
-    pendingBlock = block;
+    const target = targetAt(p);
+    hover(target);
+    if (!target?.spot) return;
+    pendingBlock = { pos: target.block.pos, name: target.block.name, spot: target.spot };
     pair();
   },
   drag(dx, dy) {
@@ -519,7 +560,7 @@ onPointer($("model"), {
     orbit.pitch = Math.max(-89, Math.min(89, orbit.pitch + dy * 0.5));
     drawModel();
   },
-  move(p) { hover(blockAt(p)); },
+  move(p) { hover(targetAt(p)); },
   leave() { hover(null); },
 });
 $("model").addEventListener("wheel", e => {
@@ -528,6 +569,7 @@ $("model").addEventListener("wheel", e => {
   drawModel();
 }, { passive: false });
 $("mirror").addEventListener("change", drawModel);
+$("spots").addEventListener("change", () => { pendingBlock = null; hover(null); showStep(); drawModel(); });
 $("layer").addEventListener("input", () => { $("layerText").textContent = $("layer").value; drawModel(); });
 
 async function loadTemplate() {
@@ -561,7 +603,7 @@ function showTypes(types) {
     const button = document.createElement("button");
     button.textContent = label(type);
     button.dataset.type = type;
-    button.addEventListener("click", () => { pendingBlock = { name: type }; pair(); });
+    button.addEventListener("click", () => { pendingBlock = { name: type, spot: MIDDLE }; pair(); });
     return button;
   }));
 }
@@ -570,7 +612,7 @@ function showTypes(types) {
 
 function pair() {
   if (pendingPixel && pendingBlock) {
-    points.push({ block: pendingBlock.pos, name: pendingBlock.name, pixel: pendingPixel });
+    points.push({ block: pendingBlock.pos, name: pendingBlock.name, spot: pendingBlock.spot, pixel: pendingPixel });
     pendingPixel = pendingBlock = null;
     changed();
     $("points").scrollTop = $("points").scrollHeight;
@@ -592,12 +634,14 @@ function changed() {
 function showStep() {
   for (const button of $("types").children)
     button.setAttribute("aria-pressed", button.dataset.type === pendingBlock?.name);
-  const more = minPoints() - points.length;
+  const more = minPoints() - usable(), mode = unknown() ? "middle" : spotMode();
+  const where = { middle: "at the middle of the whole block, not of its front face. For a trapdoor or slab, click the middle of the part you see",
+    face: "at the middle of one of its faces", corner: "exactly at one of its corners" }[mode];
   $("step").textContent =
     !image ? "Choose a screenshot first."
-    : pendingPixel ? (unknown() ? "Now choose what kind of block it is." : "Now click the same block in the 3D view.")
-    : pendingBlock ? "Now click the middle of that block in the screenshot."
-    : more > 0 ? `Click a block in the screenshot, at the middle of the whole block, not of its front face. For a trapdoor or slab, click the middle of the part you see. ${more} more needed, best at different distances.${unknown() ? " Rare blocks such as chests and gold help most." : ""}`
+    : pendingPixel ? (unknown() ? "Now choose what kind of block it is." : `Now click the same ${mode === "middle" ? "block" : mode} in the 3D view.`)
+    : pendingBlock ? `Now click the ${spotNames[spotKind(pendingBlock.spot)]} in the screenshot.`
+    : more > 0 ? `Click a block in the screenshot, ${where}. ${more} more ${templateMatched ? "middles " : ""}needed, best at different distances.${unknown() ? " Rare blocks such as chests and gold help most." : ""}`
     : "Ready to solve. Drag a marker to correct it. More blocks make the answer safer.";
   $("solve").disabled = !image || !points.length;
 }
@@ -608,7 +652,7 @@ function showPoints() {
     what.className = i === suspect ? "what bad" : "what";
     const fit = result?.candidates[shown]?.points[i];
     const block = p.block ?? fit?.block;
-    what.textContent = `${i + 1}. ${label(p.name)}${block ? ` (${block.join(", ")})` : ""}` + (fit ? `, ${fit.error.toFixed(1)} px off` : "") + (i === suspect ? ", check this one" : "");
+    what.textContent = `${i + 1}. ${label(p.name)}${spotKind(p.spot) === "middle" ? "" : `, ${spotKind(p.spot)}`}${block ? ` (${block.join(", ")})` : ""}` + (fit ? `, ${fit.error.toFixed(1)} px off` : "") + (i === suspect ? ", check this one" : "");
     remove.textContent = "Remove";
     remove.setAttribute("aria-label", `Remove block ${i + 1}`);
     remove.addEventListener("click", () => { points.splice(i, 1); changed(); });
@@ -747,7 +791,7 @@ $("solve").addEventListener("click", async () => {
       fov: $("fov").value.trim() ? readNumbers("fov", 1, "FOV") : null,
       fov_effects: effects.filter(box => box.checked).map(box => box.value),
       radius: readNumbers("radius", 1, "Distance"),
-      points: points.map(({ block, name, pixel }) => structure ? { type: name, pixel } : { block, pixel }),
+      points: points.map(({ block, name, spot, pixel }) => structure ? { type: name, pixel } : { block, spot, pixel }),
     };
     changed();
     number = solveNumber;
@@ -801,7 +845,7 @@ function showResult() {
   if (!shown) for (const doubt of doubts) add(box, "p", doubt[0].toUpperCase() + doubt.slice(1) + ".", "bad");
   if (!shown && checking) add(box, "p", "Checking whether one of the blocks is off…", "hint");
   if (!shown && suspect !== null)
-    add(box, "p", `Check block ${suspect + 1}, ${label(points[suspect].name)}: the other blocks agree with each other without it. Is it the right block, and is the marker on its middle? Drag the marker or remove the block, then solve again.`, "bad");
+    add(box, "p", `Check block ${suspect + 1}, ${label(points[suspect].name)}: the other blocks agree with each other without it. Is it the right block, and is the marker on ${ { middle: "its middle", face: "the middle of that face", corner: "that corner" }[spotKind(points[suspect].spot)]}? Drag the marker or remove the block, then solve again.`, "bad");
   if (best.template) {
     const others = shown ? [] : result.templates.filter(t => t !== best.template);
     const line = add(box, "p", `Template ${templateLabel(best.template)}. `);
@@ -841,7 +885,7 @@ async function useTemplate(candidate) {
   await loadTemplate();
   if ($("template").value !== candidate.template) return;
   templateMatched = true;
-  points = named.map(({ block, name, pixel }) => ({ block, name, pixel }));
+  points = named.map(({ block, name, pixel }) => ({ block, name, spot: MIDDLE, pixel }));
   changed();
 }
 

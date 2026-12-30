@@ -398,3 +398,62 @@ def test_too_few_or_too_many_clicks_are_not_checked(
 def test_bad_check_input_gets_an_explanation(client, portal_request, change, message):
     reply = client.post("/api/check", json=portal_request | change)
     assert reply.status_code == 400 and message in reply.get_json()["error"]
+
+
+@pytest.mark.parametrize("other_side", [False, True])
+def test_solving_the_temple_from_faces_and_corners(client, other_side):
+    template = load_template(DATA / "structure/jungle_temple/jungle_temple.nbt")
+    width = template.size[0]
+    placed = Candidate(
+        (3, 5), 64, orientations(rules_for("jungle_temple", template.size))[1],
+        fov_to_focal(90, 1080), 0, 0,
+    )  # fmt: skip
+    clicked = [
+        ((0, 0, 14), (0, 1, 1)), ((11, 0, 14), (1, 1, 1)), ((10, 4, 13), (0.5, 0.5, 1)),
+        ((9, 9, 12), (1, 1, 1)), ((2, 9, 12), (0, 1, 1)), ((11, 5, 10), (1, 0.5, 0.5)),
+    ]  # fmt: skip
+    eye = placed.world_points([width + 6, 4, 29])
+    ahead = placed.world_points([width / 2, 4, 7.5]) - eye
+    yaw = float(np.degrees(np.arctan2(-ahead[0], ahead[2])))
+    camera = Camera(tuple(eye), yaw, 0, (960, 540))
+    pixels = camera.project(
+        placed.world_points([np.array(b) + s for b, s in clicked]), placed.focal
+    )
+    if other_side:
+        clicked = [((width - 1 - x, y, z), (1 - a, b, c)) for (x, y, z), (a, b, c) in clicked]
+    request = {
+        "template": "jungle_temple/jungle_temple",
+        "xyz": [float(eye[0]), float(eye[1] - EYE_HEIGHT), float(eye[2])],
+        "facing": [yaw, 0],
+        "centre": [960, 540],
+        "frame_height": [1080],
+        "radius": [4],
+        "points": [
+            {"block": b, "spot": s, "pixel": p} for (b, s), p in zip(clicked, pixels.tolist())
+        ],
+    }
+    result = client.post("/api/solve", json=request).get_json()
+    best = result["candidates"][0]
+    assert result["certain"], result["doubts"]
+    assert best["chunk"] == [3, 5] and best["rms"] < 0.1
+    assert max(p["error"] for p in best["points"]) < 0.1
+
+
+def test_the_matcher_ignores_corners(client, portal_request):
+    # It would take the corner for a middle. Without it, 6 middles are left.
+    points = portal_request["points"]
+    index = next(i for i, p in enumerate(points) if p["block"] != [4, 1, 0])
+    points[index] = points[index] | {"spot": [0, 0, 0]}
+    result = client.post("/api/solve", json=portal_request | {"matched": True}).get_json()
+    assert not any("different blocks" in doubt for doubt in result["doubts"])
+    other = next(i for i, p in enumerate(points) if i != index and p["block"] != [4, 1, 0])
+    points[other] = points[other] | {"spot": [0, 0, 0]}
+    result = client.post("/api/solve", json=portal_request | {"matched": True}).get_json()
+    assert any("only 5 different blocks, need 6" in doubt for doubt in result["doubts"])
+
+
+@pytest.mark.parametrize("spot", [None, [0, 0], [0.3, 0, 0], [0, 0.5, 0], [0, 0, 0]])
+def test_spots_that_a_block_lacks_are_refused(client, portal_request, spot):
+    portal_request["points"][0]["spot"] = spot  # a chest, which has only a middle
+    reply = client.post("/api/solve", json=portal_request)
+    assert reply.status_code == 400 and "spot" in reply.get_json()["error"]
