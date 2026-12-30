@@ -56,7 +56,7 @@ After solving, add the structure to the seed search. It needs at least 3 structu
 ## Limits
 
 - Reads the F3 text only in the default font and in English.
-- Tested with screenshots from Java 26.2 only. See the table below for other versions.
+- Tested most with screenshots from Java 26.2. See the table below for other versions.
 - By default it searches 16 chunks around the player, and 32 at most.
 - "Certain" is about the chunk. The rotation can be wrong for buildings that look alike from several sides.
 - Pillager outposts have only been tested on one real screenshot, which was not certain.
@@ -69,11 +69,15 @@ The version of your screenshot can differ from the one that filled `data/`. This
 
 | Version | Real screenshots | Structure files and placement rules | Game code |
 |---|---|---|---|
-| 26.3 | not yet | same as 26.2 | same as 26.2 |
+| 26.3 | yes | same as 26.2 | same as 26.2 |
 | 26.2 | yes | yes | yes |
 | 26.1.2 | not yet | same as 26.2 | same as 26.2 |
-| 1.21.11, 1.21.1 | not yet | same as 26.2 | not checked |
-| 1.20.1, 1.18.2 | not yet | same, except one or two ground blocks in desert village centres; the 1.18.2 files don't have the rule that makes outposts rarer | not checked |
+| 1.21.11 | yes | same as 26.2 | only through screenshots |
+| 1.21.1 | not yet | same as 26.2 | not checked |
+| 1.20.1 | yes | same, except one or two ground blocks in desert village centres | only through screenshots |
+| 1.18.2 | not yet | as 1.20.1, but without the rule that makes outposts rarer | not checked |
+
+"Yes" for screenshots means that in one world the F3 text was read correctly, the field of view was as expected, structures were found in the right chunk and the seed search gave the right seed.
 
 "Game code" means the parts that decide the field of view, the text of the F3 position lines and where structures go. The structure files don't include the desert pyramid, jungle temple and swamp hut, which are built in code. Versions before 1.18.2 have not been looked at.
 
