@@ -67,7 +67,9 @@
   #found button { width: auto; padding: 1px 8px; }
   #seedProgress { margin-top: 8px; }
   #seedProgress progress { width: 100%; accent-color: var(--accent); }
-  #seedProgress p { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
+  #seedProgress div { display: flex; align-items: center; justify-content: space-between; }
+  #seedProgress button { width: auto; padding: 1px 8px; }
+  #seedProgress p { margin: 0; font-variant-numeric: tabular-nums; }
   #seedResult p { margin: 8px 0 0; overflow-wrap: anywhere; }
   #seedResult .seed { font-size: 18px; font-weight: 600; user-select: all; }
   #points .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -161,7 +163,10 @@
     </div>
     <div id="seedProgress" hidden>
       <progress max="100" value="0" aria-label="Seed search progress"></progress>
-      <p class="hint"></p>
+      <div>
+        <p class="hint"></p>
+        <button id="cancelSeed">Cancel</button>
+      </div>
     </div>
     <div id="seedResult" aria-live="polite"></div>
   </section>
@@ -799,6 +804,7 @@ function keepStructure(candidate, certain) {
 
 function foundChanged() {
   seedNumber++;
+  if (searching) cancelSearch();           // its answer would be for the old list
   try { localStorage.setItem(STORE, JSON.stringify(found)); } catch { /* the list still works */ }
   $("seedResult").replaceChildren();
   showFound();
@@ -826,11 +832,20 @@ function showFound(variants) {
 
 $("clearFound").addEventListener("click", () => { found = []; foundChanged(); });
 
+function cancelSearch() {
+  $("cancelSeed").disabled = true;
+  api("/api/seed/cancel", {}).catch(() => { $("cancelSeed").disabled = false; });
+}
+$("cancelSeed").addEventListener("click", cancelSearch);
+// A closed or reloaded page can't show the answer, so don't leave the search running.
+addEventListener("pagehide", () => { if (searching) navigator.sendBeacon("/api/seed/cancel"); });
+
 // Asks the server how far the search is until it ends.
 async function followSearch() {
   const box = $("seedProgress"), bar = box.querySelector("progress"), text = box.querySelector("p");
   const started = performance.now();
   bar.value = 0; text.textContent = "Starting…"; box.hidden = false;
+  $("cancelSeed").disabled = false;
   while (searching) {
     await new Promise(done => setTimeout(done, 300));
     const state = await api("/api/seed/progress").catch(() => null);
@@ -857,8 +872,9 @@ $("findSeed").addEventListener("click", async () => {
   catch (error) { problem = errorText(error); }
   searching = false;
   if (number !== seedNumber) { showFound(); return; }   // the list changed meanwhile
-  showFound(reply?.candidates[0]?.variants);
+  showFound(reply?.candidates?.[0]?.variants);
   if (problem) add($("seedResult"), "p", problem[0].toUpperCase() + problem.slice(1), "bad");
+  else if (reply.cancelled) add($("seedResult"), "p", "Search cancelled.", "hint");
   else showSeed(reply);
 });
 

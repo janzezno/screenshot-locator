@@ -22,6 +22,8 @@ from .nbt import load_template
 from .placement import load_spread, rules_for
 from .seed import (
     MAX_STRUCTURES,
+    Cancelled,
+    Job,
     Sighting,
     find_seed,
     load_grid,
@@ -219,7 +221,7 @@ def create_app(data=DATA):
     app.json.sort_keys = False
     templates = list_templates(data)
     seed_search = Lock()  # one search uses nearly all processor cores
-    seed_progress = {"percent": 0}
+    seed_job = Job()  # the running search, or the last one
 
     # Only listed templates are opened, so a request can't name any other file.
     def open_template(name):
@@ -370,18 +372,24 @@ def create_app(data=DATA):
 
     @app.get("/api/seed/progress")
     def progress():
-        return jsonify(running=seed_search.locked(), **seed_progress)
+        return jsonify(running=seed_search.locked(), percent=seed_job.percent)
+
+    @app.post("/api/seed/cancel")
+    def cancel():
+        seed_job.cancel()
+        return jsonify(cancelled=True)
 
     @app.post("/api/seed")
     def seed():
+        nonlocal seed_job
         sightings = _read_sightings(_json_object(), templates, data)
         if not seed_search.acquire(blocking=False):
             raise ValueError("another seed search is still running; try again when it is done")
-        seed_progress["percent"] = 0
         try:
-            search = find_seed(
-                sightings, on_progress=lambda percent: seed_progress.update(percent=percent)
-            )
+            seed_job = Job()
+            search = find_seed(sightings, job=seed_job)
+        except Cancelled:
+            return jsonify(cancelled=True)
         finally:
             seed_search.release()
 

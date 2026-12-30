@@ -13,6 +13,7 @@ import tempfile
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+from threading import Lock
 
 import numpy as np
 
@@ -229,6 +230,35 @@ class SeedSearch:
     doubts: list[str]
 
 
+class Cancelled(Exception):
+    """The search was stopped before it finished."""
+
+
+class Job:
+    """Lets another thread watch and stop a running search."""
+
+    def __init__(self):
+        self.percent = 0  # never goes down
+        self.cancelled = False
+        self._run = None
+        self._lock = Lock()  # so that a cancel can't slip in while the search starts
+
+    def start(self, command, output):
+        with self._lock:
+            if self.cancelled:
+                raise Cancelled
+            self._run = subprocess.Popen(
+                command, stdout=output, stderr=subprocess.PIPE, text=True
+            )
+            return self._run
+
+    def cancel(self):
+        with self._lock:
+            self.cancelled = True
+            if self._run:
+                self._run.kill()  # does nothing if it has already ended
+
+
 def _odd_part(number):
     return number // (number & -number)
 
@@ -281,11 +311,9 @@ def _program():
     return program
 
 
-def structure_seeds(sightings, on_progress=None):
-    """Every 48-bit seed that puts all sightings in their chunks.
-
-    `on_progress` is called with the finished percentage, which never goes down.
-    """
+def structure_seeds(sightings, job=None):
+    """Every 48-bit seed that puts all sightings in their chunks."""
+    job = job or Job()
     # The first two are tested in the fast loop, so they should rule out the most.
     ordered = sorted(sightings, key=lambda s: -_odd_part(s.grid.range))
     threads = max(1, (os.cpu_count() or 1) - 2)  # leaves the computer usable
@@ -297,13 +325,13 @@ def structure_seeds(sightings, on_progress=None):
     # the progress is being read.
     with tempfile.TemporaryFile() as found:
         command = [_program(), *arguments]
-        with subprocess.Popen(command, stdout=found, stderr=subprocess.PIPE, text=True) as run:
-            highest = 0
+        with job.start(command, found) as run:
             for line in run.stderr:
-                # Threads can print slightly out of order.
-                if on_progress and line.strip().isdigit() and int(line) > highest:
-                    highest = int(line)
-                    on_progress(highest)
+                if line.strip().isdigit():
+                    # Threads can print slightly out of order.
+                    job.percent = max(job.percent, int(line))
+        if job.cancelled:
+            raise Cancelled
         if run.returncode:
             raise subprocess.CalledProcessError(run.returncode, command)
         found.seek(0)
@@ -314,7 +342,7 @@ def structure_seeds(sightings, on_progress=None):
     return seeds
 
 
-def find_seed(sightings, shown=5, on_progress=None):
+def find_seed(sightings, shown=5, job=None):
     _check(sightings)
     chance = _chance_seeds(sightings)
     if chance > MAX_CHANCE_SEEDS:
@@ -322,7 +350,7 @@ def find_seed(sightings, shown=5, on_progress=None):
     if search_steps(sightings) > MAX_STEPS:
         raise ValueError("this search would take too long; add a shipwreck, outpost or village")
 
-    seeds = structure_seeds(sightings, on_progress)
+    seeds = structure_seeds(sightings, job)
     if not len(seeds):
         doubt = "no seed gives all these chunks: one may be wrong or from another world"
         return SeedSearch([], 0, [doubt])

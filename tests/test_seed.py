@@ -1,10 +1,14 @@
+import time
 from dataclasses import replace
+from threading import Thread
 
 import numpy as np
 import pytest
 
 from locator.app import create_app, list_templates
 from locator.seed import (
+    Cancelled,
+    Job,
     Random,
     Sighting,
     chunk_fits,
@@ -77,11 +81,52 @@ def test_planted_seed_is_found(planted):
     assert all(search.candidates[0].variants)
 
 
-def test_progress_rises_to_100(planted):
-    seen = []
-    find_seed(planted, on_progress=seen.append)
-    assert seen == sorted(set(seen))
-    assert seen[0] < 50 and seen[-1] == 100
+def test_progress_reaches_100(planted):
+    job = Job()
+    find_seed(planted, job=job)
+    assert job.percent == 100
+
+
+def test_cancel_before_the_start(planted):
+    job = Job()
+    job.cancel()
+    with pytest.raises(Cancelled):
+        find_seed(planted, job=job)
+
+
+def as_request(sighting):
+    """Only for structures whose template lies directly in the structure's folder."""
+    return {
+        "template": f"{sighting.structure}/{sighting.template}",
+        "chunk": sighting.chunk,
+        "rotation": sighting.rotation * 90,
+        "mirror": sighting.mirror,
+    }
+
+
+def test_cancel_a_running_search(plant):
+    # One shipwreck and portals: over ten seconds if it is not stopped.
+    slow = [plant("shipwreck", (0, -2)), *(plant("ruined_portal", (i, 0)) for i in range(3))]
+    app = create_app()
+    replies = []
+
+    def search():
+        body = {"structures": [as_request(s) for s in slow]}
+        replies.append(app.test_client().post("/api/seed", json=body).get_json())
+
+    thread = Thread(target=search)
+    thread.start()
+    client = app.test_client()
+    deadline = time.monotonic() + 30
+    while not client.get("/api/seed/progress").get_json()["percent"]:
+        assert thread.is_alive() and time.monotonic() < deadline
+        time.sleep(0.05)
+    client.post("/api/seed/cancel")
+    thread.join(3)
+    assert not thread.is_alive()
+    assert replies == [{"cancelled": True}]
+    # The next search is not blocked.
+    assert not client.get("/api/seed/progress").get_json()["running"]
 
 
 def test_one_misread_template_does_not_hide_the_seed(planted):
