@@ -77,7 +77,7 @@ The version of your screenshot can differ from the one that filled `data/`. This
 | 1.21.11 | yes | same as 26.2 | only through screenshots |
 | 1.21.1 | not yet | same as 26.2 | not checked |
 | 1.20.1 | yes | same, except one or two ground blocks in desert village centres | only through screenshots |
-| 1.18.2 | not yet | as 1.20.1, but without the rule that makes outposts rarer | not checked |
+| 1.18.2 | yes | as 1.20.1, but without the rule that makes outposts rarer | only through screenshots |
 
 "Yes" for screenshots means that in one world the F3 text was read correctly, the field of view was as expected, structures were found in the right chunk and the seed search gave the right seed.
 
