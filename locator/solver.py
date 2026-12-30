@@ -8,7 +8,7 @@ from .camera import fov_to_focal
 from .placement import Orientation, orientations
 
 MIN_POINTS = 4
-MAX_RMS = 12.0  # pixels; hand-clicked blocks are often 5-10 px off
+MAX_RMS = 12.0  # pixels in a 1080 high frame; hand-clicked blocks are often 5-10 px off
 MIN_GAP = 3.0  # how many times worse the second-best chunk must be
 
 COARSE_YAW_STEP = 1.0
@@ -171,25 +171,27 @@ def solve(
     if candidates and max_yaw_error > 0:
         # The rest stay out of the result: they are ranked by a rougher error.
         candidates = search([c.chunk for c in candidates[:REFINED_CHUNKS]], FINE_YAW_STEP)
-    return Solution(candidates, _doubts(candidates, len(np.unique(blocks, axis=0))))
+    point_count = len(np.unique(blocks, axis=0))
+    return Solution(candidates, _doubts(candidates, point_count, frame_height))
 
 
-def _doubts(candidates, point_count, min_points=MIN_POINTS):
+def _doubts(candidates, point_count, frame_height, min_points=MIN_POINTS):
+    limit = MAX_RMS * frame_height / 1080
     if not candidates:
         return ["no possible chunk is in view"]
     doubts = []
     if point_count < min_points:
         doubts.append(f"only {point_count} different blocks, need {min_points}")
     best = candidates[0]
-    if best.rms > MAX_RMS:
-        doubts.append(f"the best fit is {best.rms:.1f} px off, limit {MAX_RMS:g}")
+    if best.rms > limit:
+        doubts.append(f"the best fit is {best.rms:.1f} px off, limit {limit:.1f}")
     if len(candidates) == 1:
         doubts.append("there is no second chunk to compare with")
     else:
         second = candidates[1]
         # Two chunks that both fit within click error can't be told apart, even if
         # one of them happens to fit many times better.
-        needed = max(MIN_GAP * best.rms, MAX_RMS)
+        needed = max(MIN_GAP * best.rms, limit)
         if second.rms < needed:
             doubts.append(
                 f"chunk {second.chunk} fits almost as well: "

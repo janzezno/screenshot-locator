@@ -413,21 +413,22 @@ def match(
         best.setdefault(m.candidate.chunk, m)
     ranked = list(best.values())
     click_count = len(np.unique(pixels, axis=0))
-    return Matching(ranked, *_judge(ranked, matches, click_count, chunks))
+    return Matching(ranked, *_judge(ranked, matches, click_count, chunks, frame_height))
 
 
-def _judge(ranked, matches, click_count, chunks):
+def _judge(ranked, matches, click_count, chunks, frame_height):
     """Doubts about the best chunk, and the templates that fit there."""
-    doubts = _doubts([m.candidate for m in ranked], click_count, MIN_CLICKS)
+    doubts = _doubts([m.candidate for m in ranked], click_count, frame_height, MIN_CLICKS)
     if not ranked:
         return doubts, []
     if len(ranked) == 1 and len(chunks) > 1:
         # The others were searched and are all worse than the rough limit.
         doubts = [d for d in doubts if "no second chunk" not in d]
     best = ranked[0].candidate
+    close = best.rms * 1.5 + 2 * frame_height / 1080
     fitting = [
         m.template
         for m in matches
-        if m.candidate.chunk == best.chunk and m.candidate.rms < best.rms * 1.5 + 2
+        if m.candidate.chunk == best.chunk and m.candidate.rms < close
     ]
     return doubts, list(dict.fromkeys(fitting))

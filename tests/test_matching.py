@@ -61,6 +61,18 @@ def test_portals_are_found_without_naming_the_template(cases, portals, name, cer
     assert (not result.doubts) == certain
 
 
+def test_a_smaller_screenshot_is_as_certain(cases, portals):
+    case = cases["portal_9"]
+    half = {
+        **case,
+        "camera": {**case["camera"], "centre": (480, 270)},
+        "points": [{**p, "pixel": [v / 2 for v in p["pixel"]]} for p in case["points"]],
+    }
+    result = match_case(half, portals, frame_height=540)
+    assert result.matches[0].candidate.chunk == tuple(case["expect"]["chunk"])
+    assert not result.doubts, result.doubts
+
+
 @pytest.mark.parametrize("name", ["portal_9", "portal_7"])
 def test_not_certain_when_the_true_template_is_missing(cases, portals, name):
     others = {k: v for k, v in portals.items() if k != f"ruined_portal/{name}"}

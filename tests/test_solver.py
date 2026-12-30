@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import numpy as np
 import pytest
 from conftest import camera_of
@@ -15,16 +17,19 @@ SETS = {
 }
 
 
-def solve_case(root, case):
+def solve_case(root, case, size=1):
+    """Solve a 1080p case as if the screenshot were `size` times as large."""
     template = load_template(root / case["template"])
     blocks = [tuple(p["block"]) for p in case["points"]]
+    camera = camera_of(case)
     return solve(
-        camera_of(case),
+        replace(camera, centre=tuple(size * c for c in camera.centre)),
         blocks,
-        [p["pixel"] for p in case["points"]],
+        [[size * p for p in point["pixel"]] for point in case["points"]],
         rules_for(case["structure"], template.size),
         load_spread(root / f"data/structure_set/{SETS[case['structure']]}.json"),
         middles=[block_middle(template.blocks[block]) for block in blocks],
+        frame_height=1080 * size,
     )
 
 
@@ -39,6 +44,13 @@ def test_portals_are_found_with_certainty(root, cases, name):
     assert best.orientation.mirror == case["expect"]["mirror"]
     assert best.origin_y == case["expect"]["origin_y"]
     assert focal_to_fov(best.focal, 1080) == pytest.approx(90, abs=2)
+
+
+@pytest.mark.parametrize("size", [0.5, 2])
+@pytest.mark.parametrize("name, certain", [("portal_9", True), ("outpost", False)])
+def test_certainty_does_not_depend_on_the_resolution(root, cases, name, certain, size):
+    solution = solve_case(root, cases[name], size)
+    assert solution.certain == certain, solution.doubts
 
 
 @pytest.mark.parametrize("name", ["outpost", "savanna_village"])
