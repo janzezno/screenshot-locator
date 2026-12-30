@@ -229,7 +229,7 @@ def test_typed_seed(seed, typed):
 
 
 def test_real_screenshots_give_the_known_seed(root):
-    """Seven structures in the user's own world; the answer stays in truth.json."""
+    """Nine structures in the user's own world; the answer stays in truth.json."""
     import json
 
     truth = json.loads((root / "truth.json").read_text())

@@ -14,11 +14,13 @@ SETS = {
     "ruined_portal": "ruined_portals",
     "village": "villages",
     "pillager_outpost": "pillager_outposts",
+    "swamp_hut": "swamp_huts",
+    "jungle_temple": "jungle_temples",
 }
 
 
 def solve_case(root, case, size=1):
-    """Solve a 1080p case as if the screenshot were `size` times as large."""
+    """Solve a case as if the screenshot were `size` times as large."""
     template = load_template(root / case["template"])
     blocks = [tuple(p["block"]) for p in case["points"]]
     camera = camera_of(case)
@@ -28,13 +30,16 @@ def solve_case(root, case, size=1):
         [[size * p for p in point["pixel"]] for point in case["points"]],
         rules_for(case["structure"], template.size),
         load_spread(root / f"data/structure_set/{SETS[case['structure']]}.json"),
-        middles=[block_middle(template.blocks[block]) for block in blocks],
-        frame_height=1080 * size,
+        # Points on the corner of a cell have no block of their own.
+        middles=case["middles"]
+        if "middles" in case
+        else [block_middle(template.blocks[block]) for block in blocks],
+        frame_height=case.get("frame_height", 1080) * size,
     )
 
 
-@pytest.mark.parametrize("name", ["portal_9", "portal_7"])
-def test_portals_are_found_with_certainty(root, cases, name):
+@pytest.mark.parametrize("name", ["portal_9", "portal_7", "swamp_hut", "jungle_temple"])
+def test_structures_are_found_with_certainty(root, cases, name):
     case = cases[name]
     solution = solve_case(root, case)
     best = solution.best
@@ -43,7 +48,9 @@ def test_portals_are_found_with_certainty(root, cases, name):
     assert best.orientation.rotation == case["expect"]["rotation"]
     assert best.orientation.mirror == case["expect"]["mirror"]
     assert best.origin_y == case["expect"]["origin_y"]
-    assert focal_to_fov(best.focal, 1080) == pytest.approx(90, abs=2)
+    # The FOV was searched. The stream screenshots were taken at 90.
+    fov = focal_to_fov(best.focal, case.get("frame_height", 1080))
+    assert fov == pytest.approx(case.get("fov_setting", 90), abs=2)
 
 
 @pytest.mark.parametrize("size", [0.5, 2])

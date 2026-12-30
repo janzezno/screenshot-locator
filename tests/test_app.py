@@ -113,7 +113,7 @@ OUTSIDE = {  # blocks on the front and the right, seen from the front
 @pytest.mark.parametrize("turn", range(4))
 @pytest.mark.parametrize("structure", OUTSIDE)
 def test_solving_hut_and_temple(client, structure, turn, other_side):
-    # Invented views. No real screenshot of either has been tried yet.
+    # Invented views, in all four directions. test_solver.py has the real screenshots.
     template = load_template(DATA / f"structure/{structure}/{structure}.nbt")
     orientation = orientations(rules_for(structure, template.size))[turn]
     placed = Candidate((3, 5), 64, orientation, fov_to_focal(90, 1080), 0, 0)
