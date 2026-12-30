@@ -1,0 +1,167 @@
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from locator.app import create_app, list_templates
+from locator.seed import (
+    Random,
+    Sighting,
+    chunk_fits,
+    find_seed,
+    load_grid,
+    load_town_centers,
+    search_steps,
+    typed_seed,
+    variant_fits,
+    world_seeds,
+)
+
+SETS = {
+    "ruined_portal": "ruined_portals",
+    "shipwreck": "shipwrecks",
+    "village": "villages",
+    "pillager_outpost": "pillager_outposts",
+}
+WORLD = 1234567890123  # invented
+
+
+@pytest.fixture
+def plant(root):
+    """Makes the sighting that a seed gives in one region of the grid."""
+
+    def make(structure, region, seed=WORLD):
+        grid = load_grid(root / "data/structure_set" / f"{SETS[structure]}.json")
+        random = Random([(region[0] * 341873128712 + region[1] * 132897987541 + grid.salt + seed) % 2**48])
+        chunk = tuple(r * grid.spacing + int(random.int(grid.range)[0]) for r in region)
+        centers = ()
+        names = ["watchtower"]
+        if structure == "village":
+            centers = tuple(load_town_centers(root / "data/template_pool/village/plains/town_centers.json"))
+            names = sorted(set(centers))
+        elif structure != "pillager_outpost":
+            names = [t.split("/")[-1] for t, s in list_templates(root / "data").items() if s == structure]
+        for name in names:
+            for rotation in range(4):
+                for mirror in (False, True) if structure == "ruined_portal" else (False,):
+                    sighting = Sighting(structure, name, chunk, rotation, mirror, grid, centers)
+                    if variant_fits(sighting, [seed])[0]:
+                        return sighting
+        raise AssertionError(f"the seed gives {structure} no variant")
+
+    return make
+
+
+@pytest.fixture
+def planted(plant):
+    return [
+        plant("shipwreck", (0, -2)),
+        plant("shipwreck", (-3, 1)),
+        plant("village", (1, -1)),
+        plant("ruined_portal", (-1, 0)),
+        plant("ruined_portal", (2, 2)),
+    ]
+
+
+def test_random_matches_java():
+    # new java.util.Random(42): nextInt(10) twice, and new Random(42).nextLong()
+    random = Random([42])
+    assert [int(random.int(10)[0]) for _ in range(2)] == [0, 3]
+    assert Random([42]).long().astype(np.int64)[0] == -5025562857975149833
+
+
+def test_planted_seed_is_found(planted):
+    search = find_seed(planted)
+    assert not search.doubts
+    assert search.candidates[0].structure_seed == WORLD
+    assert all(search.candidates[0].variants)
+
+
+def test_one_misread_template_does_not_hide_the_seed(planted):
+    planted[0] = replace(planted[0], rotation=(planted[0].rotation + 1) % 4)
+    best = find_seed(planted).candidates[0]
+    assert best.structure_seed == WORLD
+    assert best.variants == (False, True, True, True, True)
+
+
+@pytest.mark.parametrize("wrong", range(5))
+def test_a_wrong_chunk_is_never_certain(planted, wrong):
+    s = planted[wrong]
+    x, z = s.chunk
+    step = 1 if (x + 1) % s.grid.spacing < s.grid.range else -1
+    planted[wrong] = replace(s, chunk=(x + step, z))
+    assert find_seed(planted).doubts
+
+
+def test_two_worlds_mixed_are_never_certain(planted, plant):
+    mixed = planted[:3] + [plant("ruined_portal", r, WORLD + 987654321) for r in ((-1, 0), (2, 2))]
+    assert find_seed(mixed).doubts
+
+
+def test_outposts_exist_in_one_of_five_places(plant):
+    sighting = plant("pillager_outpost", (0, 0))
+    grid = replace(sighting.grid, one_in=1)
+    seeds = np.arange(200_000, dtype=np.uint64)
+    placed = chunk_fits(replace(sighting, grid=grid), seeds).sum()
+    assert 0.1 < chunk_fits(sighting, seeds).sum() / placed < 0.3
+
+
+def test_bad_lists_are_refused(planted, plant):
+    with pytest.raises(ValueError, match="need 3"):
+        find_seed(planted[:2])
+    with pytest.raises(ValueError, match="too close"):
+        find_seed([*planted, planted[0]])
+    spacing, limit = planted[0].grid.spacing, planted[0].grid.range
+    with pytest.raises(ValueError, match="no seed can put"):
+        find_seed([replace(planted[0], chunk=(spacing + limit, 0)), *planted[1:]])
+    portals = [plant("ruined_portal", (i, 0)) for i in range(4)]
+    assert search_steps(portals) > search_steps(planted)
+    with pytest.raises(ValueError, match="too long"):
+        find_seed(portals)
+
+
+def test_full_seed():
+    full = int(Random([987654321]).long().astype(np.int64)[0])
+    assert full in world_seeds(full % 2**48)
+    assert all(w % 2**48 == full % 2**48 for w in world_seeds(full % 2**48))
+
+
+@pytest.mark.parametrize("seed, typed", [(5, 5), (-5 % 2**48, -5), (WORLD, None), (2**31, None)])
+def test_typed_seed(seed, typed):
+    assert typed_seed(seed) == typed
+
+
+def test_real_screenshots_give_the_known_seed(root):
+    """Five structures in the user's own world; the answer stays in truth.json."""
+    import json
+
+    truth = json.loads((root / "truth.json").read_text())
+    structures = truth["seed_test"]["structures"]
+    client = create_app().test_client()
+    reply = client.post("/api/seed", json={"structures": structures}).get_json()
+    assert reply["certain"], reply
+    assert truth["seed"] in reply["candidates"][0]["random"]
+    assert all(reply["candidates"][0]["variants"])
+    # Four of them are enough.
+    reply = client.post("/api/seed", json={"structures": structures[:4]}).get_json()
+    assert reply["certain"] and truth["seed"] in reply["candidates"][0]["random"]
+
+
+GOOD = {"template": "shipwreck/with_mast", "chunk": [1, 1], "rotation": 90, "mirror": False}
+
+
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        ({"template": "../../truth"}, "template"),
+        ({"chunk": [1.5, 1]}, "chunk"),
+        ({"chunk": [10**7, 1]}, "chunk"),
+        ({"rotation": 45}, "rotation"),
+        ({"mirror": 1}, "mirror"),
+        ({}, "need 3"),
+    ],
+)
+def test_bad_requests(change, message):
+    reply = create_app().test_client().post("/api/seed", json={"structures": [GOOD | change]})
+    assert reply.status_code == 400
+    assert message in reply.get_json()["error"]

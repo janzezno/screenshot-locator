@@ -1,0 +1,336 @@
+"""Find the world seed from structures whose start chunks are known.
+
+Structure positions depend on the low 48 bits of the seed. `crack.c` lists every
+48-bit seed that gives the right chunks. The template, rotation and mirroring then
+pick among them: the seed decides those too.
+"""
+
+import json
+import math
+import os
+import subprocess
+import tempfile
+from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+
+SOURCE = Path(__file__).with_name("crack.c")
+BUILD = SOURCE.parent.parent / "build"
+
+MASK = (1 << 48) - 1
+MULTIPLIER = 0x5DEECE66D
+INVERSE = 0xDFE05BCB1365
+REGION_X, REGION_Z = 341873128712, 132897987541
+
+MIN_STRUCTURES = 3
+MAX_STRUCTURES = 40
+MAX_CHANCE_SEEDS = 3e6  # memory; three portals or villages stay below this
+MAX_STEPS = 5e12  # about 5 minutes on 10 threads
+MIN_PROBABILITY = 0.99
+# Guesses, on the careful side: how often all chunks are right, and how often the
+# template and rotation read from a screenshot are right.
+CHUNKS_RIGHT = 0.95
+VARIANT_RIGHT = 0.9
+SAMPLES = 1 << 16
+
+PORTALS = [f"portal_{i}" for i in range(1, 11)]
+GIANT_PORTALS = [f"giant_portal_{i}" for i in range(1, 4)]
+_SHIPS = [f"{side}_{part}" for side in ("sideways", "rightsideup") for part in ("full", "fronthalf", "backhalf")]
+_UPSIDE_DOWN = [f"upsidedown_{part}" for part in ("full", "fronthalf", "backhalf")]
+# In the game's order. "_degraded" is left out because it is easy to misjudge, and
+# each list simply has every name twice.
+OCEAN_SHIPS = ["with_mast", *_UPSIDE_DOWN, *_SHIPS] * 2
+BEACHED_SHIPS = ["with_mast", *_SHIPS, "with_mast", *_SHIPS[3:]]
+
+
+@dataclass(frozen=True)
+class Grid:
+    """Placement grid of a structure set, with what the seed adds to it."""
+
+    spacing: int
+    range: int  # spacing - separation
+    salt: int
+    one_in: int = 1  # only this fraction of the valid chunks gets the structure
+
+
+def load_grid(path):
+    placement = json.loads(Path(path).read_text())["placement"]
+    if placement["type"] != "minecraft:random_spread" or "spread_type" in placement:
+        raise ValueError(f"{path} does not use plain random_spread placement")
+    one_in = 1
+    if "frequency" in placement:
+        if placement["frequency_reduction_method"] != "legacy_type_1":
+            raise ValueError(f"{path} uses an unknown frequency rule")
+        one_in = round(1 / placement["frequency"])
+    spacing = placement["spacing"]
+    return Grid(spacing, spacing - placement["separation"], placement["salt"], one_in)
+
+
+def load_town_centers(path):
+    """Names of a village's town centres, each as often as its weight."""
+    elements = json.loads(Path(path).read_text())["elements"]
+    return [
+        e["element"]["location"].rsplit("/", 1)[-1] for e in elements for _ in range(e["weight"])
+    ]
+
+
+@dataclass(frozen=True)
+class Sighting:
+    """A structure found in a screenshot."""
+
+    structure: str
+    template: str  # file name without folders and suffix
+    chunk: tuple[int, int]
+    rotation: int  # clockwise quarter turns
+    mirror: bool
+    grid: Grid
+    town_centers: tuple[str, ...] = ()  # only for villages
+
+
+class Random:
+    """java.util.Random for an array of seeds at once."""
+
+    def __init__(self, seeds):
+        self.state = (np.asarray(seeds, dtype=np.uint64) ^ np.uint64(MULTIPLIER)) & np.uint64(MASK)
+
+    def bits(self, count):
+        self.state = (self.state * np.uint64(MULTIPLIER) + np.uint64(11)) & np.uint64(MASK)
+        return self.state >> np.uint64(48 - count)
+
+    def int(self, bound):
+        """nextInt(bound), without its retry, which happens about once in 10^7."""
+        if bound & (bound - 1) == 0:
+            return (self.bits(31) * np.uint64(bound)) >> np.uint64(31)
+        return self.bits(31) % np.uint64(bound)
+
+    def float(self):
+        return self.bits(24) / 2**24
+
+    def long(self):
+        """nextLong() modulo 2^64."""
+        high, low = self.bits(32), self.bits(32).astype(np.uint32).astype(np.int32)
+        return (high << np.uint64(32)) + low.astype(np.int64).astype(np.uint64)
+
+
+def _wrap(number):
+    return np.uint64(number % (1 << 64))
+
+
+def _structure_random(seeds, chunk):
+    """The generator the game uses to build the structure in this chunk."""
+    random = Random(seeds)
+    a, b = random.long(), random.long()
+    return Random((a * _wrap(chunk[0])) ^ (b * _wrap(chunk[1])) ^ seeds)
+
+
+def _index_in(names, wanted):
+    return np.array([name == wanted for name in names])
+
+
+def variant_fits(sighting, seeds):
+    """Whether each seed gives the sighting its template, rotation and mirroring."""
+    seeds = np.asarray(seeds, dtype=np.uint64)
+    template = sighting.template.removesuffix("_degraded")
+
+    if sighting.structure == "ruined_portal":
+        fits = np.zeros(len(seeds), dtype=bool)
+        # How many numbers are drawn before the template depends on the biome.
+        for skipped in range(3):
+            random = _structure_random(seeds, sighting.chunk)
+            # Two are drawn only by a portal on the surface.
+            possible = random.float() >= 0.5 if skipped == 2 else True
+            if skipped:
+                random.float()
+            giant = random.float() < 0.05
+            state = random.state
+            small_index = random.int(len(PORTALS))
+            random.state = state
+            giant_index = random.int(len(GIANT_PORTALS))
+            named = np.where(
+                giant,
+                _index_in(GIANT_PORTALS, template)[giant_index],
+                _index_in(PORTALS, template)[small_index],
+            )
+            turned = random.int(4) == sighting.rotation
+            mirrored = (random.float() >= 0.5) == sighting.mirror
+            fits |= possible & named & turned & mirrored
+        return fits
+
+    random = _structure_random(seeds, sighting.chunk)
+    fits = random.int(4) == sighting.rotation
+    if sighting.structure == "shipwreck":
+        state = random.state
+        ocean = _index_in(OCEAN_SHIPS, template)[random.int(len(OCEAN_SHIPS))]
+        random.state = state
+        beached = _index_in(BEACHED_SHIPS, template)[random.int(len(BEACHED_SHIPS))]
+        return fits & (ocean | beached)
+    if sighting.structure == "village":
+        names = sighting.town_centers
+        return fits & _index_in(names, template)[random.int(len(names))]
+    return fits  # an outpost has a single template
+
+
+def chunk_fits(sighting, seeds):
+    """Whether each seed puts the structure in its chunk."""
+    seeds = np.asarray(seeds, dtype=np.uint64)
+    grid, (x, z) = sighting.grid, sighting.chunk
+    random = Random(seeds + np.uint64(_region_add(sighting)))
+    fits = random.int(grid.range) == x % grid.spacing
+    fits &= random.int(grid.range) == z % grid.spacing
+    if grid.one_in > 1:
+        random = Random(seeds ^ _wrap((x >> 4) ^ ((z >> 4) << 4)))
+        random.bits(32)
+        fits &= random.int(grid.one_in) == 0
+    return fits
+
+
+def _region_add(sighting):
+    grid = sighting.grid
+    region_x, region_z = (c // grid.spacing for c in sighting.chunk)
+    return (region_x * REGION_X + region_z * REGION_Z + grid.salt) & MASK
+
+
+def world_seeds(structure_seed):
+    """Full seeds the game can pick at random that have these low 48 bits.
+
+    The game draws a random seed with one nextLong(), which has only 48 bits of
+    state, so usually one full seed is left and not 65,536.
+    """
+    low = np.uint64((structure_seed & 0xFFFFFFFF) << 16)
+    second = low | np.arange(1 << 16, dtype=np.uint64)
+    first = ((second - np.uint64(11)) * np.uint64(INVERSE)) & np.uint64(MASK)
+    signed_low = (second >> np.uint64(16)).astype(np.uint32).astype(np.int32)
+    full = ((first >> np.uint64(16)) << np.uint64(32)) + signed_low.astype(np.int64).astype(np.uint64)
+    return full[full & np.uint64(MASK) == structure_seed].astype(np.int64).tolist()
+
+
+def typed_seed(structure_seed):
+    """The seed if it was typed as text or a small number, else None.
+
+    Text becomes a 32-bit number, so all higher bits repeat its sign.
+    """
+    signed = structure_seed - (1 << 48) if structure_seed >> 47 else structure_seed
+    return signed if -(1 << 31) <= signed < 1 << 31 else None
+
+
+@dataclass(frozen=True)
+class SeedCandidate:
+    structure_seed: int
+    probability: float
+    variants: tuple[bool, ...]  # for each sighting, whether template and turn agree
+
+
+@dataclass(frozen=True)
+class SeedSearch:
+    candidates: list[SeedCandidate]  # likeliest first
+    total: int  # how many seeds give the right chunks
+    doubts: list[str]
+
+
+def _odd_part(number):
+    return number // (number & -number)
+
+
+def _low_bits(sighting):
+    """How many bits of X and Z the low part of the seed decides."""
+    even = sighting.grid.range // _odd_part(sighting.grid.range)
+    return 2 * min(3, even.bit_length() - 1)
+
+
+def search_steps(sightings):
+    """Roughly how many seeds the search visits."""
+    low = max(1, 2**20 / 2 ** sum(map(_low_bits, sightings)))
+    return low * 2**28 / max(_odd_part(s.grid.range) for s in sightings)
+
+
+def _check(sightings):
+    if not MIN_STRUCTURES <= len(sightings) <= MAX_STRUCTURES:
+        raise ValueError(f"need {MIN_STRUCTURES} to {MAX_STRUCTURES} structures")
+    regions = Counter()
+    for s in sightings:
+        name = f"{s.structure.replace('_', ' ')} at chunk {s.chunk[0]}, {s.chunk[1]}"
+        if any(c % s.grid.spacing >= s.grid.range for c in s.chunk):
+            raise ValueError(f"no seed can put a {name}")
+        region = (s.structure, *(c // s.grid.spacing for c in s.chunk))
+        regions[region] += 1
+        if regions[region] > 1:
+            raise ValueError(f"the {name} is too close to another one in the list; remove one")
+
+
+def _chance_seeds(sightings):
+    """How many wrong seeds are expected to give all chunks by accident."""
+    return 2**48 / math.prod(s.grid.range**2 * s.grid.one_in for s in sightings)
+
+
+def _program():
+    """Path of the compiled search, built when the source is newer."""
+    program = BUILD / "crack"
+    if program.exists() and program.stat().st_mtime >= SOURCE.stat().st_mtime:
+        return program
+    BUILD.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=BUILD) as folder:
+        built = Path(folder) / "crack"
+        command = ["gcc", "-O3", "-march=native", "-fopenmp", str(SOURCE), "-o", str(built)]
+        try:
+            subprocess.run(command, check=True, capture_output=True)
+        except FileNotFoundError as error:
+            raise ValueError("the seed search needs the C compiler gcc") from error
+        built.replace(program)
+    return program
+
+
+def structure_seeds(sightings):
+    """Every 48-bit seed that puts all sightings in their chunks."""
+    # The first two are tested in the fast loop, so they should rule out the most.
+    ordered = sorted(sightings, key=lambda s: -_odd_part(s.grid.range))
+    threads = max(1, (os.cpu_count() or 1) - 2)  # leaves the computer usable
+    arguments = [str(threads)]
+    for s in ordered:
+        offset = (c % s.grid.spacing for c in s.chunk)
+        arguments += map(str, (_region_add(s), s.grid.range, *offset))
+    output = subprocess.run([_program(), *arguments], check=True, stdout=subprocess.PIPE).stdout
+    seeds = np.sort(np.frombuffer(output, dtype=np.uint64))
+    for s in sightings:
+        seeds = seeds[chunk_fits(s, seeds)]  # also applies the outpost's 1 in 5 rule
+    return seeds
+
+
+def find_seed(sightings, shown=5):
+    _check(sightings)
+    chance = _chance_seeds(sightings)
+    if chance > MAX_CHANCE_SEEDS:
+        raise ValueError("these structures allow too many seeds; add another one")
+    if search_steps(sightings) > MAX_STEPS:
+        raise ValueError("this search would take too long; add a shipwreck, outpost or village")
+
+    seeds = structure_seeds(sightings)
+    if not len(seeds):
+        doubt = "no seed gives all these chunks: one may be wrong or from another world"
+        return SeedSearch([], 0, [doubt])
+
+    fits = np.array([variant_fits(s, seeds) for s in sightings])
+    # How often a wrong seed agrees, measured on seeds that have nothing to do with it.
+    others = np.random.default_rng(0).integers(0, 1 << 48, SAMPLES, dtype=np.uint64)
+    luck = np.array([max(1, variant_fits(s, others).sum()) / SAMPLES for s in sightings])
+    evidence = np.where(
+        fits,
+        np.log(VARIANT_RIGHT / luck)[:, None],
+        np.log((1 - VARIANT_RIGHT) / (1 - luck))[:, None],
+    ).sum(axis=0)
+    # Bayes: each seed against "a chunk is wrong, so the true seed is not in the list".
+    log_odds = evidence + math.log(CHUNKS_RIGHT / (1 - CHUNKS_RIGHT) / chance)
+    scale = max(0.0, float(log_odds.max()))
+    odds = np.exp(log_odds - scale)
+    probability = odds / (odds.sum() + math.exp(-scale))
+
+    best = np.argsort(-probability, kind="stable")[:shown]
+    candidates = [
+        SeedCandidate(int(seeds[i]), float(probability[i]), tuple(fits[:, i].tolist()))
+        for i in best
+    ]
+    doubts = []
+    if candidates[0].probability < MIN_PROBABILITY:
+        doubts.append("the structures don't single out one seed yet; add another one")
+    return SeedSearch(candidates, len(seeds), doubts)

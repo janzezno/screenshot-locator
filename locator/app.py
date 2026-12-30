@@ -8,6 +8,7 @@ import argparse
 import math
 from functools import cache
 from pathlib import Path
+from threading import Lock
 
 import numpy as np
 from flask import Flask, abort, jsonify, request
@@ -19,6 +20,15 @@ from .f3 import read_f3
 from .matching import blocks_by_type, match
 from .nbt import load_template
 from .placement import load_spread, rules_for
+from .seed import (
+    MAX_STRUCTURES,
+    Sighting,
+    find_seed,
+    load_grid,
+    load_town_centers,
+    typed_seed,
+    world_seeds,
+)
 from .shapes import block_box, block_middle, projected_faces, visible_blocks
 from .solver import solve
 
@@ -37,6 +47,7 @@ MAX_TYPED_POINTS = 30  # each one is compared with every block of its type
 SHOWN_CANDIDATES = 5
 UNKNOWN_FOV = (60, 110)  # searched when the FOV is not given
 FOV_MARGIN = 2  # degrees around a given FOV
+MAX_CHUNK = 1_875_000  # the world border
 MAX_IMAGE_BYTES = 50_000_000
 
 
@@ -132,6 +143,43 @@ def _read_radius(body):
     return int(radius)
 
 
+def _read_sightings(body, templates, data):
+    """The structures of a seed search, as the page saved them."""
+    items = body.get("structures")
+    if not isinstance(items, list) or not 1 <= len(items) <= MAX_STRUCTURES:
+        raise ValueError(f"structures must be a list of 1 to {MAX_STRUCTURES} items")
+    sightings = []
+    for item in items:
+        name = item.get("template") if isinstance(item, dict) else None
+        if not isinstance(name, str) or name not in templates:
+            raise ValueError("each structure needs a known template")
+        chunk = _numbers(item, "chunk", 2)
+        if any(c != int(c) or abs(c) > MAX_CHUNK for c in chunk):
+            raise ValueError("chunk must be 2 whole numbers inside the world")
+        if item.get("rotation") not in (0, 90, 180, 270):
+            raise ValueError("rotation must be 0, 90, 180 or 270")
+        if not isinstance(item.get("mirror"), bool):
+            raise ValueError("mirror must be true or false")
+        structure = templates[name]
+        town_centers = ()
+        if structure == "village":
+            kind = name.split("/")[1]
+            pool = data / "template_pool" / "village" / kind / "town_centers.json"
+            town_centers = tuple(load_town_centers(pool))
+        sightings.append(
+            Sighting(
+                structure,
+                name.rsplit("/", 1)[-1],
+                (int(chunk[0]), int(chunk[1])),
+                int(item["rotation"]) // 90,
+                item["mirror"],
+                load_grid(data / "structure_set" / f"{STRUCTURES[structure][0]}.json"),
+                town_centers,
+            )
+        )
+    return sightings
+
+
 def _middles(blocks, template):
     return np.array([block_middle(template.blocks[block]) for block in blocks])
 
@@ -170,6 +218,7 @@ def create_app(data=DATA):
     app.config["TRUSTED_HOSTS"] = ["127.0.0.1", "localhost"]
     app.json.sort_keys = False
     templates = list_templates(data)
+    seed_search = Lock()  # one search uses nearly all processor cores
 
     # Only listed templates are opened, so a request can't name any other file.
     def open_template(name):
@@ -316,6 +365,36 @@ def create_app(data=DATA):
             doubts=matching.doubts,
             templates=matching.templates,
             candidates=candidates,
+        )
+
+    @app.post("/api/seed")
+    def seed():
+        sightings = _read_sightings(_json_object(), templates, data)
+        if not seed_search.acquire(blocking=False):
+            raise ValueError("another seed search is still running; try again when it is done")
+        try:
+            search = find_seed(sightings)
+        finally:
+            seed_search.release()
+
+        # Seeds go out as text: they are too long for a JavaScript number.
+        def text(number):
+            return None if number is None else str(number)
+
+        return jsonify(
+            certain=bool(search.candidates) and not search.doubts,
+            doubts=search.doubts,
+            total=search.total,
+            candidates=[
+                {
+                    "structure_seed": text(c.structure_seed),
+                    "random": [text(w) for w in world_seeds(c.structure_seed)],
+                    "typed": text(typed_seed(c.structure_seed)),
+                    "probability": c.probability,
+                    "variants": c.variants,
+                }
+                for c in search.candidates
+            ],
         )
 
     return app

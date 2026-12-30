@@ -62,6 +62,11 @@
   #blockName { min-height: 1.45em; margin: 6px 0 0; }
   ol { margin: 0; padding: 0; list-style: none; }
   #points li { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+  #found li { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+  #found .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  #found button { width: auto; padding: 1px 8px; }
+  #seedResult p { margin: 8px 0 0; overflow-wrap: anywhere; }
+  #seedResult .seed { font-size: 18px; font-weight: 600; user-select: all; }
   #points .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   #points button { width: auto; padding: 1px 8px; }
   #result { max-height: 45vh; overflow-y: auto; padding: 12px 16px; background: var(--panel); border-top: 1px solid var(--line); }
@@ -141,6 +146,17 @@
     <ol id="points"></ol>
     <button id="solve" class="main" style="margin-top:8px">Solve</button>
     <p id="error" class="bad" role="alert" style="margin:6px 0 0"></p>
+  </section>
+
+  <section id="seedBox">
+    <h2>World seed</h2>
+    <p id="seedStep" class="hint" style="margin:0 0 6px"></p>
+    <ol id="found"></ol>
+    <div class="row" style="margin-top:8px">
+      <button id="findSeed" class="main">Find seed</button>
+      <button id="clearFound">Clear list</button>
+    </div>
+    <div id="seedResult" aria-live="polite"></div>
   </section>
 </aside>
 
@@ -721,6 +737,9 @@ function showResult() {
     use.style.width = "auto";
     use.addEventListener("click", () => useTemplate(best).catch(showError));
   }
+  const keep = add(box, "button", "Add to seed search");
+  keep.style.cssText = "width: auto; margin-bottom: 6px";
+  keep.addEventListener("click", () => keepStructure(best, !shown && certain));
   add(box, "p", `The template covers blocks ${best.lowest.join(" ")} to ${best.highest.join(" ")}.`);
 
   const table = add(box, "table");
@@ -751,7 +770,89 @@ async function useTemplate(candidate) {
   changed();
 }
 
+// ---------- world seed ----------
+
+const MIN_FOUND = 3, GOOD_FOUND = 4;       // the server needs 3; 4 usually give one seed
+const STORE = "found-structures";          // kept in this browser between visits
+let found = [];                            // {template, chunk, rotation, mirror, certain}
+let seedNumber = 0;                        // a reply to an older search is ignored
+let searching = false;
+try { found = JSON.parse(localStorage.getItem(STORE)) ?? []; } catch { /* start empty */ }
+
+function keepStructure(candidate, certain) {
+  const template = candidate.template ?? $("template").value;
+  const { chunk, rotation, mirror } = candidate;
+  const kind = id => id.split("/")[0];
+  // A second screenshot of the same structure replaces the first.
+  found = found.filter(f => !(kind(f.template) === kind(template) && same(f.chunk, chunk)));
+  found.push({ template, chunk, rotation, mirror, certain });
+  foundChanged();
+  $("seedBox").scrollIntoView({ block: "nearest" });
+}
+
+function foundChanged() {
+  seedNumber++;
+  try { localStorage.setItem(STORE, JSON.stringify(found)); } catch { /* the list still works */ }
+  $("seedResult").replaceChildren();
+  showFound();
+}
+
+function showFound(variants) {
+  $("found").replaceChildren(...found.map((f, i) => {
+    const item = document.createElement("li");
+    add(item, "span", `${label(f.template.split("/")[0])} at chunk ${f.chunk.join(", ")}: ${templateLabel(f.template)}`
+      + (f.certain ? "" : ", not certain") + (variants && !variants[i] ? ", differs from this seed" : ""),
+      variants && !variants[i] || !f.certain ? "what bad" : "what");
+    const remove = add(item, "button", "Remove");
+    remove.setAttribute("aria-label", `Remove structure ${i + 1}`);
+    remove.addEventListener("click", () => { found.splice(i, 1); foundChanged(); });
+    return item;
+  }));
+  const more = GOOD_FOUND - found.length;
+  $("seedStep").textContent = searching ? "Searching. This takes from a second to a few minutes."
+    : more > 0 ? `Solve screenshots of different structures in one world and add each result. ${more} more needed for a safe answer.`
+    : "Ready to search. More structures make the answer safer.";
+  $("findSeed").textContent = searching ? "Searching…" : "Find seed";
+  $("findSeed").disabled = searching || found.length < MIN_FOUND;
+  $("clearFound").disabled = !found.length;
+}
+
+$("clearFound").addEventListener("click", () => { found = []; foundChanged(); });
+
+$("findSeed").addEventListener("click", async () => {
+  foundChanged();
+  const number = seedNumber;
+  searching = true;
+  showFound();
+  let reply, problem;
+  try { reply = await api("/api/seed", { structures: found }); }
+  catch (error) { problem = errorText(error); }
+  searching = false;
+  if (number !== seedNumber) { showFound(); return; }   // the list changed meanwhile
+  showFound(reply?.candidates[0]?.variants);
+  if (problem) add($("seedResult"), "p", problem[0].toUpperCase() + problem.slice(1), "bad");
+  else showSeed(reply);
+});
+
+function showSeed({ candidates, certain, doubts, total }) {
+  const box = $("seedResult");
+  for (const doubt of doubts) add(box, "p", doubt[0].toUpperCase() + doubt.slice(1) + ".", "bad");
+  if (!candidates.length) return;
+  if (total > 1) add(box, "p", `${total} seeds fit the chunks. ${certain ? "Only this one also explains the templates and rotations." : "The likeliest:"}`, "hint");
+  for (const c of certain ? candidates.slice(0, 1) : candidates) {
+    const seeds = [...c.random, ...(c.typed && !c.random.includes(c.typed) ? [c.typed] : [])];
+    for (const seed of seeds) add(box, "p", seed, "seed");
+    if (!seeds.length) add(box, "p", c.structure_seed, "seed");
+    add(box, "p", (certain ? "Certain. " : `${(c.probability * 100).toFixed(1)}% likely. `)
+      + (!seeds.length ? "This seed gives the right structures, but the full seed was typed by hand and can't be found from structures. Biomes will differ."
+        : seeds.length > 1 ? "All of these give the same structures. Compare a biome in game to pick one."
+        : "This is the full seed if the game picked it at random."), certain ? "good" : "hint");
+  }
+}
+
 // ---------- start ----------
+
+showFound();
 
 async function start() {
   const groups = Map.groupBy(await api("/api/templates"), t => t.structure);
