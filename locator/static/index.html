@@ -115,7 +115,7 @@
       </div>
       <p id="fovText" class="hint" aria-live="polite">Measure needs a block with the black outline in the same screenshot.</p>
     </div>
-    <details>
+    <details id="cropped">
       <summary>Cropped screenshot and search distance</summary>
       <div class="row">
         <label>Crosshair x <input id="centreX" inputmode="decimal"></label>
@@ -123,7 +123,7 @@
         <label>Uncropped height <input id="frameHeight" inputmode="decimal"></label>
         <label>Distance, chunks <input id="radius" inputmode="numeric" value="16"></label>
       </div>
-      <p class="hint">If the screenshot was cropped, enter where the crosshair is and how high the full picture was.</p>
+      <p id="frameText" class="hint" aria-live="polite">If the screenshot was cropped, enter where the crosshair is and how high the full picture was.</p>
     </details>
   </section>
   <div id="shotBox">
@@ -219,6 +219,7 @@ let corners = null;                        // clicked outline corners while meas
 let measured = null;                       // reply of /api/calibrate
 let measureNumber = 0;
 const typed = { xyz: false, facing: false };   // whether the user edited the field
+let frameTyped = false;                     // the same for the crosshair and the height
 let readNumber = 0;
 const FOV_HINT = $("fovText").textContent;
 let solving = false;                       // waiting for the answer to a solve
@@ -295,6 +296,8 @@ async function loadImage(file) {
   $("centreX").value = image.width / 2;
   $("centreY").value = image.height / 2;
   $("frameHeight").value = image.height;
+  frameTyped = false;
+  showFrame(null);
   points = []; pendingPixel = pendingBlock = null;
   // Values typed before the first screenshot are meant for it. Later ones belong
   // to the previous screenshot.
@@ -341,9 +344,32 @@ async function readText(file) {
     $(id).value = reply[id].map((v, i) => v.toFixed(decimals[i])).join(" / ");
     filled = true;
   }
+  if (reply.frame && !frameTyped) {
+    const { size, centre } = reply.frame;
+    if (centre) {
+      [$("centreX").value, $("centreY").value] = centre;
+      $("frameHeight").value = size[1];
+      filled = true;
+    }
+    showFrame(reply.frame);
+  }
   if (filled) { forgetMeasurement(); changed(); }
   if (reply.problems.length) show(`${reply.problems.join(". ")}. Please type what is missing.`, true);
   else show("Read from the screenshot.", false);
+}
+
+const FRAME_HINT = $("frameText").textContent;
+
+// Says what was found out about the cropping, and opens the fields so it gets seen.
+function showFrame(frame) {
+  const bad = !!frame?.problem;
+  $("frameText").classList.toggle("bad", bad);
+  if (!frame) { $("frameText").textContent = FRAME_HINT; return; }
+  const size = `The game window was ${frame.size.join(" by ")} pixels, but this picture is not`;
+  $("frameText").textContent = bad
+    ? `${size}, and ${frame.problem}. Please enter the crosshair and the uncropped height.`
+    : `${size}. The crosshair and the height were filled in; check that the crosshair is right.`;
+  $("cropped").open = true;
 }
 
 function marker(ctx, pixel, text, colour) {
@@ -796,6 +822,8 @@ const readCamera = () => ({
 
 for (const id of ["xyz", "facing", "centreX", "centreY", "frameHeight"])
   $(id).addEventListener("input", () => { forgetMeasurement(); changed(); });
+for (const id of ["centreX", "centreY", "frameHeight"])
+  $(id).addEventListener("input", () => { frameTyped = true; });
 for (const id of ["xyz", "facing"])
   $(id).addEventListener("input", () => { typed[id] = $(id).value.trim() !== ""; });
 $("radius").addEventListener("input", () => changed());
@@ -994,6 +1022,8 @@ async function loadClicks(file) {
   await loadTemplate();
   if (image !== target || $("template").value !== id) return;
   forgetMeasurement();
+  frameTyped = true;                       // the file holds the crosshair and the height
+  showFrame(null);
   for (const field of SAVED_FIELDS) {
     // An empty position in the file must not hide one that the F3 text gave.
     if (field in typed) {

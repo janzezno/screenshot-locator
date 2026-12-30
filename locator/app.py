@@ -16,6 +16,7 @@ from PIL import Image
 
 from .calibration import FOV_LIMITS, calibrate_from_outline
 from .camera import FOV_EFFECTS, Camera, focal_to_fov
+from .crosshair import find_frame
 from .f3 import read_f3
 from .matching import MIN_CLICKS, TooVague, block_type, blocks_by_type, match
 from .nbt import load_template
@@ -350,7 +351,13 @@ def create_app(data=DATA):
         except (OSError, SyntaxError, Image.DecompressionBombError) as error:
             raise ValueError("the image could not be read") from error
         reading = read_f3(image)
-        return jsonify(xyz=reading.xyz, facing=reading.facing, problems=reading.problems)
+        frame = find_frame(image, reading)
+        return jsonify(
+            xyz=reading.xyz,
+            facing=reading.facing,
+            problems=reading.problems,
+            frame=frame and {"size": frame.size, "centre": frame.centre, "problem": frame.problem},
+        )
 
     @app.post("/api/calibrate")
     def calibrate():

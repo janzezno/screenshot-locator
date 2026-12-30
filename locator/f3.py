@@ -1,17 +1,18 @@
-"""Read position and facing from the F3 text in a screenshot.
+"""Read position, facing and window size from the F3 text in a screenshot.
 
-Minecraft's font is a fixed pixel grid and these two lines have a fixed format, so
+Minecraft's font is a fixed pixel grid and these lines have a fixed format, so
 the known letter shapes are compared directly. General text recognition mixes up
 digits in this font without noticing.
 """
 
+import re
 from dataclasses import dataclass
 
 import numpy as np
 from PIL import Image
 
 # Rows from the top; rows left out at the bottom are empty. One column of space
-# follows each glyph. Only the letters of the two lines are here.
+# follows each glyph. Only the letters of these lines are here.
 _GLYPHS = {
     "0": ".###. #...# #..## #.#.# ##..# #...# .###.",
     "1": "..#.. .##.. ..#.. ..#.. ..#.. ..#.. #####",
@@ -30,6 +31,7 @@ _GLYPHS = {
     "(": "..# .#. #.. #.. #.. .#. ..#",
     ")": "#.. .#. ..# ..# ..# .#. #..",
     " ": "...",
+    "D": "####. #...# #...# #...# #...# #...# ####.",
     "F": "##### #.... ###.. #.... #.... #.... #....",
     "T": "##### ..#.. ..#.. ..#.. ..#.. ..#.. ..#..",
     "X": "#...# .#.#. ..#.. .#.#. #...# #...# #...#",
@@ -42,6 +44,7 @@ _GLYPHS = {
     "g": "..... ..... .#### #...# #...# .#### ....# ####.",
     "h": "#.... #.... #.##. ##..# #...# #...# #...#",
     "i": "# . # # # # #",
+    "l": "#. #. #. #. #. #. .#",
     "n": "..... ..... ####. #...# #...# #...# #...#",
     "o": "..... ..... .###. #...# #...# #...# .###.",
     "p": "..... ..... #.##. ##..# #...# ####. #.... #....",
@@ -51,11 +54,14 @@ _GLYPHS = {
     "u": "..... ..... #...# #...# #...# #...# .####",
     "v": "..... ..... #...# #...# #...# .#.#. ..#..",
     "w": "..... ..... #...# #...# #.#.# #.#.# .####",
+    "x": "..... ..... #...# .#.#. ..#.. .#.#. #...#",
+    "y": "..... ..... #...# #...# #...# .#### ....# ####.",
 }
 _ROWS = 9  # one empty row above the glyph, then up to eight rows
 
 _XYZ = "XYZ: "
 _FACING = "Facing: "
+_DISPLAY = "Display: "
 # The fixed text after it, and the middle yaw of each direction.
 _DIRECTIONS = {
     "south (Towards positive Z) (": 0,
@@ -66,6 +72,7 @@ _DIRECTIONS = {
 # Most digits before the point, then the exact number of digits after it.
 _XYZ_FORMAT = [(8, 3), (5, 5), (8, 3)]
 _FACING_FORMAT = [(3, 1), (2, 1)]
+_DISPLAY_FORMAT = [(5, 0), (5, 0)]
 
 
 @dataclass(frozen=True)
@@ -199,19 +206,21 @@ def _is_damaged(strip, char, x, foreground):
     return bool(((pixels > middle) != mask).any())
 
 
-def _tokens(start, number_format, end):
+def _tokens(start, number_format, separator, end):
     """The line as steps of (allowed characters, may be skipped)."""
     steps = [(char, False) for char in start]
     for i, (whole, decimals) in enumerate(number_format):
         if i:
-            steps += [(" ", False), ("/", False), (" ", False)]
-        steps += [("-", True)] + [("0123456789", True)] * (whole - 1)
-        steps += [("0123456789", False), (".", False)]
-        steps += [("0123456789", False)] * decimals
+            steps += [(char, False) for char in separator]
+        if decimals:  # sizes have no decimals and no sign
+            steps += [("-", True)]
+        steps += [("0123456789", True)] * (whole - 1) + [("0123456789", False)]
+        if decimals:
+            steps += [(".", False)] + [("0123456789", False)] * decimals
     return steps + [(char, False) for char in end]
 
 
-def _decode(strip, start, number_format, end, label, layout):
+def _decode(strip, start, number_format, separator, end, label, layout):
     """The best numbers after `start`, their cost, and whether they are doubtful.
 
     `label` is the brightness of the label in front of the strip.
@@ -220,7 +229,7 @@ def _decode(strip, start, number_format, end, label, layout):
     def ink(char):
         return min(255.0, label * (layout.marks if char in _MARKS else layout.value))
 
-    steps = _tokens(start, number_format, end)
+    steps = _tokens(start, number_format, separator, end)
     chars = {char for allowed, _ in steps for char in allowed}
     errors = {c: _cell_errors(strip, c, ink(c)) for c in chars}
     widths = {c: _glyph(c).shape[1] for c in errors}
@@ -255,7 +264,7 @@ def _decode(strip, start, number_format, end, label, layout):
                 errors[c][x + d]
                 for c in "0123456789-"
                 for d in (-1, 0, 1)
-                if c != char and 0 <= x + d < len(errors[c])
+                if c != char and c in errors and 0 <= x + d < len(errors[c])
             ]
             doubtful |= bool(min(rivals) - errors[char][x] < MIN_MARGIN)
     return cost, "".join(char for char, _ in path), doubtful
@@ -265,22 +274,25 @@ def _decode(strip, start, number_format, end, label, layout):
 class Reading:
     xyz: tuple[float, float, float] | None
     facing: tuple[float, float] | None
-    problems: list[str]  # why a value is missing
+    problems: list[str]  # why position or facing is missing
+    display: tuple[int, int] | None = None  # size of the game window, if it is readable
+    text_scale: float | None = None  # screenshot pixels per font pixel
 
 
 def _numbers(text):
-    return tuple(float(part) for part in text.rstrip(")").split("/"))
+    return tuple(float(part) for part in re.findall(r"-?[\d.]+", text))
 
 
 def read_f3(image):
-    """Read the XYZ and Facing lines of a Pillow image.
+    """Read the XYZ, Facing and Display lines of a Pillow image.
 
     A value that could be wrong is left out: a wrong digit would not be noticed.
     """
     image = image.convert("L")
     image = image.crop((0, 0, image.width, max(1, round(image.height * SEARCHED_HEIGHT))))
-    if image.width > MAX_WIDTH:
-        image = _resize(image, MAX_WIDTH / image.width)
+    shrink = min(1, MAX_WIDTH / image.width)
+    if shrink < 1:
+        image = _resize(image, shrink)
     match, scale = _find_scale(image)
     if match < MIN_MATCH:
         return Reading(None, None, ["no F3 text found"])
@@ -288,7 +300,7 @@ def read_f3(image):
     image = _resize(image, _READ / scale)
     searcher = _Searcher(image)
 
-    def read(label, starts, number_format, end):
+    def read(label, starts, number_format, end, separator=" / "):
         """Numbers, the start that fits best, and the problem if there is one."""
         mask = _render(label, _READ)
         found, x, y = searcher.best(mask)
@@ -302,7 +314,7 @@ def read_f3(image):
             strip = searcher.pixels[y : y + h, x + w + layout.gap * _READ :]
             strip = np.pad(strip, ((0, 0), (0, 8 * _READ)), mode="edge")
             for start in starts:
-                fit = _decode(strip, start, number_format, end, foreground, layout)
+                fit = _decode(strip, start, number_format, separator, end, foreground, layout)
                 fits.append((fit, start))
         (cost, text, _), start = min(fits, key=lambda fit: fit[0][0])
         # At some text sizes the other layout fits a little better, with the same numbers
@@ -326,4 +338,6 @@ def read_f3(image):
             facing, problem = None, f"{yaw} / {pitch} does not match the direction"
     if problem:
         problems.append(f"Facing: {problem}")
-    return Reading(xyz, facing, problems)
+    display, _, _ = read(_DISPLAY, [""], _DISPLAY_FORMAT, " (", separator="x")
+    display = display and tuple(int(size) for size in display)
+    return Reading(xyz, facing, problems, display, scale / shrink)

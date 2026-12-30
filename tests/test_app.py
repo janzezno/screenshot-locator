@@ -1,6 +1,9 @@
+import io
+
 import numpy as np
 import pytest
-from conftest import f3_of
+from conftest import f3_of, private
+from PIL import Image
 
 from locator.app import DATA, _read_fov_range, _same_on_other_side, create_app
 from locator.camera import EYE_HEIGHT, Camera, fov_to_focal
@@ -326,6 +329,15 @@ def test_reading_the_f3_text(client, root, cases):
     assert result["problems"] == []
     assert result["xyz"] == pytest.approx(expected["xyz"], abs=0.002)
     assert result["facing"] == expected["facing"]
+
+
+def test_reading_a_cropped_screenshot(client, root):
+    image = Image.open(private(root / "screenshots/05.png")).crop((0, 0, 1920, 900))
+    file = io.BytesIO()
+    image.save(file, "PNG")
+    result = client.post("/api/read", data=file.getvalue()).get_json()
+    assert result["frame"]["size"] == [1920, 1080] and result["frame"]["problem"] is None
+    assert result["frame"]["centre"] == pytest.approx([960, 540], abs=2)
 
 
 @pytest.mark.parametrize("data", [b"", b"not an image", b"\x89PNG\r\n\x1a\n broken"])

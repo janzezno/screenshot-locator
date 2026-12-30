@@ -40,7 +40,7 @@ The desert pyramid, jungle temple and swamp hut need the Java that comes with th
 
 ## Use
 
-1. Load a screenshot. Position and facing are read from the F3 text; type them in if that fails.
+1. Load a screenshot. Position and facing are read from the F3 text; type them in if that fails. If the screenshot was cropped, the page also looks for the crosshair and the full height, and says what it found.
 2. Enter the FOV from the game settings, and tick underwater, flying or sprinting if they apply. If you don't know the FOV, leave it empty.
 3. Choose the structure and its template. If you don't know the template, choose "template unknown".
 4. Click a block in the screenshot, then the same block in the 3D view. With an unknown template, pick the block's type instead. You need at least 4 blocks, or 6 for a certain answer with an unknown template.
