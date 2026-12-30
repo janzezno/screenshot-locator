@@ -1,0 +1,147 @@
+from itertools import permutations
+
+import numpy as np
+import pytest
+from conftest import camera_of
+
+from locator import matching
+from locator.app import DATA, STRUCTURES, list_templates
+from locator.camera import Camera, fov_to_focal
+from locator.matching import TooVague, _assign, block_type, blocks_by_type, match
+from locator.nbt import load_template
+from locator.placement import Orientation, Spread, load_spread, rules_for
+
+
+def templates_of(structure):
+    opened = {
+        name: load_template(DATA / "structure" / f"{name}.nbt")
+        for name, s in list_templates(DATA).items()
+        if s == structure
+    }
+    return {
+        name: (rules_for(structure, t.size), blocks_by_type(structure, t))
+        for name, t in opened.items()
+    }
+
+
+@pytest.fixture(scope="module")
+def portals():
+    return templates_of("ruined_portal")
+
+
+def match_case(case, templates, **options):
+    structure = case["structure"]
+    if "type" in case["points"][0]:
+        types = [p["type"] for p in case["points"]]
+    else:
+        blocks = load_template(DATA.parent / case["template"]).blocks
+        types = [
+            block_type(structure, blocks[tuple(p["block"])].name) for p in case["points"]
+        ]
+    return match(
+        camera_of(case),
+        types,
+        [p["pixel"] for p in case["points"]],
+        templates,
+        load_spread(DATA / "structure_set" / f"{STRUCTURES[structure][0]}.json"),
+        **options,
+    )
+
+
+@pytest.mark.parametrize("name, certain", [("portal_9", True), ("portal_7", False)])
+def test_portals_are_found_without_naming_the_template(cases, portals, name, certain):
+    # portal_7 has seven clicks, but six are obsidian: right, and rightly not certain.
+    result = match_case(cases[name], portals)
+    best = result.matches[0]
+    assert best.template == f"ruined_portal/{name}"
+    assert best.candidate.chunk == tuple(cases[name]["expect"]["chunk"])
+    assert best.candidate.origin_y == cases[name]["expect"]["origin_y"]
+    assert best.blocks == [tuple(p["block"]) for p in cases[name]["points"]]
+    assert result.templates[0] == best.template
+    assert (not result.doubts) == certain
+
+
+@pytest.mark.parametrize("name", ["portal_9", "portal_7"])
+def test_not_certain_when_the_true_template_is_missing(cases, portals, name):
+    others = {k: v for k, v in portals.items() if k != f"ruined_portal/{name}"}
+    assert match_case(cases[name], others).doubts
+
+
+@pytest.mark.parametrize("name", ["ship_view_1", "ship_view_2"])
+def test_two_views_of_one_shipwreck_agree(cases, name):
+    case = cases[name]
+    result = match_case(case, templates_of("shipwreck"), frame_height=1440)
+    assert result.matches[0].candidate.chunk == tuple(case["expect"]["chunk"])
+    assert (not result.doubts) == case["expect"]["certain"]
+
+
+BLOCKS = {
+    "gold": np.array([(0, 0, 0), (6, 1, 0)]),
+    "stone": np.array([(0, 5, 7), (6, 3, 7), (3, 0, 3), (5, 5, 1)]),
+}
+ANYWHERE = Spread(1, 0)
+
+
+def view(yaw=-45.0, yaw_error=0.0):
+    """Clicks on all BLOCKS, placed at chunk (1, 1) and height 64."""
+    rules = rules_for("ruined_portal", (7, 6, 8))
+    camera = Camera((24.0 - 20 * np.cos(np.radians(yaw + 90)), 70.0,
+                     24.0 - 20 * np.sin(np.radians(yaw + 90))), yaw, 5.0)  # fmt: skip
+    turned = Camera(camera.eye, yaw + yaw_error, camera.pitch)
+    types = [kind for kind, blocks in BLOCKS.items() for _ in blocks]
+    placed = Orientation(1, True, rules.pivot, (0, 0, 0)).apply(
+        np.concatenate(list(BLOCKS.values()))
+    )
+    pixels = turned.project(placed + [16.5, 64.5, 16.5], fov_to_focal(80, 1080))
+    assert np.isfinite(pixels).all()
+    return camera, types, pixels, {"t": (rules, BLOCKS)}
+
+
+# -90 and 90 look along the x axis, where bearings jump from 180 to -180 degrees.
+@pytest.mark.parametrize("yaw", [-45.0, 90.0, -90.0, 180.0])
+@pytest.mark.parametrize("yaw_error", [0.0, 2.4])
+def test_synthetic_view_is_recovered(yaw, yaw_error):
+    camera, types, pixels, templates = view(yaw, yaw_error)
+    best = match(camera, types, pixels, templates, ANYWHERE, radius=4).matches[0]
+    assert (best.candidate.chunk, best.candidate.origin_y) == ((1, 1), 64)
+    assert best.candidate.rms < 0.1
+    assert best.candidate.yaw_error == pytest.approx(yaw_error)
+    assert best.blocks == [tuple(b) for blocks in BLOCKS.values() for b in blocks]
+
+
+def test_few_clicks_are_not_certain():
+    camera, types, pixels, templates = view()
+    result = match(camera, types[:5], pixels[:5], templates, ANYWHERE, radius=4)
+    assert any("need 6" in doubt for doubt in result.doubts)
+
+
+def test_more_clicks_of_a_type_than_blocks():
+    camera, _, pixels, templates = view()
+    result = match(camera, ["gold"] * 6, pixels, templates, ANYWHERE, radius=4)
+    assert not result.matches and result.doubts
+
+
+def test_too_much_work_is_refused(monkeypatch):
+    monkeypatch.setattr(matching, "MAX_PLACEMENTS", 10)
+    camera, types, pixels, templates = view()
+    with pytest.raises(TooVague, match="rarer block"):
+        match(camera, types, pixels, templates, ANYWHERE, radius=4)
+
+
+def test_assignment_is_the_cheapest():
+    random = np.random.default_rng(1)
+    for _ in range(50):
+        costs = random.integers(0, 20, (4, 6)).astype(float)
+        chosen = _assign(costs)
+        assert len(set(chosen)) == 4
+        cheapest = min(
+            sum(costs[i, c] for i, c in enumerate(p)) for p in permutations(range(6), 4)
+        )
+        assert costs[np.arange(4), chosen].sum() == cheapest
+
+
+def test_types_group_what_the_game_swaps():
+    assert block_type("ruined_portal", "crying_obsidian") == "obsidian"
+    assert block_type("shipwreck", "dark_oak_planks") == "planks"
+    assert block_type("pillager_outpost", "dark_oak_planks") == "dark_oak_planks"
+    assert block_type("village", "jigsaw") is None

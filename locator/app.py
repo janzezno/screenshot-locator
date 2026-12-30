@@ -6,6 +6,7 @@ text, and is not stored.
 
 import argparse
 import math
+from functools import cache
 from pathlib import Path
 
 import numpy as np
@@ -15,6 +16,7 @@ from PIL import Image
 from .calibration import FOV_LIMITS, calibrate_from_outline
 from .camera import Camera, focal_to_fov
 from .f3 import read_f3
+from .matching import blocks_by_type, match
 from .nbt import load_template
 from .placement import load_spread, rules_for
 from .shapes import block_box, projected_faces, visible_blocks
@@ -31,6 +33,7 @@ STRUCTURES = {
 }
 MAX_RADIUS = 32  # chunks; memory and time grow with the square of this
 MAX_POINTS = 100
+MAX_TYPED_POINTS = 30  # each one is compared with every block of its type
 SHOWN_CANDIDATES = 5
 UNKNOWN_FOV = (60, 110)  # searched when the FOV is not given
 FOV_MARGIN = 2  # degrees around a given FOV
@@ -101,6 +104,26 @@ def _read_points(data, template):
     return blocks, [_numbers(point, "pixel", 2) for point in points]
 
 
+def _read_typed_points(data, known_types):
+    points = data.get("points")
+    if not isinstance(points, list) or not 1 <= len(points) <= MAX_TYPED_POINTS:
+        raise ValueError(f"points must be a list of 1 to {MAX_TYPED_POINTS} items")
+    if not all(isinstance(point, dict) for point in points):
+        raise ValueError("each point must have a type and a pixel")
+    types = [point.get("type") for point in points]
+    for kind in types:
+        if not isinstance(kind, str) or kind not in known_types:
+            raise ValueError(f"unknown block type {kind!r}")
+    return types, [_numbers(point, "pixel", 2) for point in points]
+
+
+def _read_radius(body):
+    (radius,) = _numbers(body, "radius", 1)
+    if radius != int(radius) or not 1 <= radius <= MAX_RADIUS:
+        raise ValueError(f"search distance must be 1 to {MAX_RADIUS} chunks")
+    return int(radius)
+
+
 def _describe(candidate, camera, blocks, pixels, template, frame_height):
     centres = np.array(blocks) + 0.5
     projected = candidate.camera(camera).project(
@@ -139,6 +162,21 @@ def create_app(data=DATA):
     # Only listed templates are opened, so a request can't name any other file.
     def open_template(name):
         return load_template(data / "structure" / f"{name}.nbt")
+
+    def open_spread(structure):
+        return load_spread(data / "structure_set" / f"{STRUCTURES[structure][0]}.json")
+
+    @cache
+    def typed_templates(structure):
+        """Template name to its rules and blocks by type, for matching."""
+        opened = {n: open_template(n) for n, s in templates.items() if s == structure}
+        return {
+            name: (rules_for(structure, t.size), blocks_by_type(structure, t))
+            for name, t in opened.items()
+        }
+
+    def types_of(structure):
+        return sorted({t for _, kinds in typed_templates(structure).values() for t in kinds})
 
     @app.errorhandler(ValueError)
     def bad_input(error):
@@ -206,20 +244,17 @@ def create_app(data=DATA):
         template = open_template(name)
         blocks, pixels = _read_points(body, template)
         camera, frame_height = _read_camera(body)
-        (radius,) = _numbers(body, "radius", 1)
-        if radius != int(radius) or not 1 <= radius <= MAX_RADIUS:
-            raise ValueError(f"search distance must be 1 to {MAX_RADIUS} chunks")
-
+        radius = _read_radius(body)
         structure = templates[name]
         solution = solve(
             camera,
             blocks,
             pixels,
             rules_for(structure, template.size),
-            load_spread(data / "structure_set" / f"{STRUCTURES[structure][0]}.json"),
+            open_spread(structure),
             frame_height=frame_height,
             fov_range=_read_fov_range(body),
-            radius=int(radius),
+            radius=radius,
         )
         return jsonify(
             certain=solution.certain,
@@ -228,6 +263,46 @@ def create_app(data=DATA):
                 _describe(c, camera, blocks, pixels, template, frame_height)
                 for c in solution.candidates[:SHOWN_CANDIDATES]
             ],
+        )
+
+    @app.get("/api/types/<structure>")
+    def type_list(structure):
+        if structure not in STRUCTURES:
+            abort(404)
+        return jsonify(types_of(structure))
+
+    @app.post("/api/match")
+    def match_points():
+        body = _json_object()
+        structure = body.get("structure")
+        if not isinstance(structure, str) or structure not in STRUCTURES:
+            raise ValueError("choose a structure")
+        types, pixels = _read_typed_points(body, types_of(structure))
+        camera, frame_height = _read_camera(body)
+        matching = match(
+            camera,
+            types,
+            pixels,
+            typed_templates(structure),
+            open_spread(structure),
+            frame_height=frame_height,
+            fov_range=_read_fov_range(body),
+            radius=_read_radius(body),
+        )
+        candidates = []
+        for found in matching.matches[:SHOWN_CANDIDATES]:
+            template = open_template(found.template)
+            described = _describe(
+                found.candidate, camera, found.blocks, pixels, template, frame_height
+            )
+            for point, block in zip(described["points"], found.blocks):
+                point |= {"block": block, "name": template.blocks[block].name}
+            candidates.append({"template": found.template, **described})
+        return jsonify(
+            certain=not matching.doubts,
+            doubts=matching.doubts,
+            templates=matching.templates,
+            candidates=candidates,
         )
 
     return app

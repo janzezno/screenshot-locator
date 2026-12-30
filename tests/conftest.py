@@ -12,7 +12,8 @@ from locator.camera import EYE_HEIGHT, Camera  # noqa: E402
 
 def camera_of(case):
     c = case["camera"]
-    return Camera((c["x"], c["eye_y"], c["z"]), c["yaw"], c["pitch"])
+    centre = tuple(c.get("centre", (960, 540)))
+    return Camera((c["x"], c["eye_y"], c["z"]), c["yaw"], c["pitch"], centre)
 
 
 def f3_of(case):

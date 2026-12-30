@@ -157,12 +157,12 @@ def solve(
     return Solution(candidates, _doubts(candidates, len(np.unique(blocks, axis=0))))
 
 
-def _doubts(candidates, point_count):
+def _doubts(candidates, point_count, min_points=MIN_POINTS):
     if not candidates:
         return ["no possible chunk is in view"]
     doubts = []
-    if point_count < MIN_POINTS:
-        doubts.append(f"only {point_count} different blocks, need {MIN_POINTS}")
+    if point_count < min_points:
+        doubts.append(f"only {point_count} different blocks, need {min_points}")
     best = candidates[0]
     if best.rms > MAX_RMS:
         doubts.append(f"the best fit is {best.rms:.1f} px off, limit {MAX_RMS:g}")

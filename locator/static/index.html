@@ -54,6 +54,10 @@
   .bad { color: var(--bad); }
   .good { color: var(--good); }
   summary { margin-top: 10px; color: var(--dim); cursor: pointer; }
+  #types { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  #types button { width: auto; }
+  #types button[aria-pressed=true] { background: #fff; color: #000; }
+  [hidden] { display: none !important; }
   #blockName { min-height: 1.45em; margin: 6px 0 0; }
   ol { margin: 0; padding: 0; list-style: none; }
   #points li { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
@@ -116,10 +120,13 @@
   <section>
     <h2>Structure</h2>
     <select id="template" aria-label="Structure template"></select>
+    <div id="types" role="group" aria-label="Block types" hidden></div>
+    <div id="modelBox">
     <canvas id="model" style="margin-top:8px" aria-label="3D view of the structure. Click a block."></canvas>
     <p id="blockName" class="hint"></p>
     <label>Show layers up to <span id="layerText"></span><input type="range" id="layer" min="0" value="0"></label>
     <label class="inline" id="mirrorBox"><input type="checkbox" id="mirror"> Mirror this view (the game mirrors some portals)</label>
+    </div>
   </section>
 
   <section id="matched">
@@ -134,7 +141,10 @@
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const MIN_POINTS = 4;
+const UNKNOWN = "?";                       // starts the option value of an unknown template
+// Without a template the matcher must also find out which block each click is.
+const minPoints = () => unknown() ? 6 : 4;
+const unknown = () => $("template").value.startsWith(UNKNOWN) ? $("template").value.slice(1) : null;
 
 let image = null;
 let view = { scale: 1, x: 0, y: 0 };       // screenshot pixel to canvas position
@@ -347,6 +357,7 @@ const COLOURS = [
 ];
 const colourOf = name => COLOURS.find(c => name.includes(c[0])) ?? ["", 200, 10, 55];
 const label = name => name.replaceAll("_", " ");
+const templateLabel = id => label(id.split("/").slice(1).filter(p => p !== "town_centers").join(", "));
 const same = (a, b) => a && b && a.every((v, i) => v === b[i]);
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
@@ -442,21 +453,40 @@ $("mirror").addEventListener("change", drawModel);
 $("layer").addEventListener("input", () => { $("layerText").textContent = $("layer").value; drawModel(); });
 
 async function loadTemplate() {
-  const id = $("template").value;
-  const loaded = await api(`/api/template/${id}`);
+  const id = $("template").value, structure = unknown();
+  const loaded = await api(structure ? `/api/types/${structure}` : `/api/template/${id}`);
   if (id !== $("template").value) return;
+  $("types").hidden = !structure;
+  $("modelBox").hidden = !!structure;
+  points = []; pendingBlock = null; hovered = null;
+  if (structure) {
+    model = null;
+    $("blockName").textContent = "";
+    showTypes(loaded);
+    changed();
+    return;
+  }
   model = loaded;
   for (const b of model.blocks) b.full = b.box[0].every(v => v === 0) && b.box[1].every(v => v === 1);
   $("layer").max = $("layer").value = model.size[1] - 1;
   $("layerText").textContent = $("layer").value;
   $("mirrorBox").style.display = model.can_mirror ? "" : "none";
   if (!model.can_mirror) $("mirror").checked = false;
-  // The matched blocks belong to the old template.
-  points = []; pendingBlock = null; hovered = null; orbit.zoom = 1;
+  orbit.zoom = 1;
   $("blockName").textContent = "Drag to turn, scroll to zoom.";
   changed();
 }
 $("template").addEventListener("change", () => loadTemplate().catch(showError));
+
+function showTypes(types) {
+  $("types").replaceChildren(...types.map(type => {
+    const button = document.createElement("button");
+    button.textContent = label(type);
+    button.dataset.type = type;
+    button.addEventListener("click", () => { pendingBlock = { name: type }; pair(); });
+    return button;
+  }));
+}
 
 // ---------- matched blocks ----------
 
@@ -482,12 +512,14 @@ function changed() {
 }
 
 function showStep() {
-  const more = MIN_POINTS - points.length;
+  for (const button of $("types").children)
+    button.setAttribute("aria-pressed", button.dataset.type === pendingBlock?.name);
+  const more = minPoints() - points.length;
   $("step").textContent =
     !image ? "Choose a screenshot first."
-    : pendingPixel ? "Now click the same block in the 3D view."
+    : pendingPixel ? (unknown() ? "Now choose what kind of block it is." : "Now click the same block in the 3D view.")
     : pendingBlock ? "Now click the middle of that block in the screenshot."
-    : more > 0 ? `Click a block in the screenshot, at the middle of the whole block, not of its front face. ${more} more needed, best at different distances.`
+    : more > 0 ? `Click a block in the screenshot, at the middle of the whole block, not of its front face. ${more} more needed, best at different distances.${unknown() ? " Rare blocks such as chests and gold help most." : ""}`
     : "Ready to solve. More blocks make the answer safer.";
   $("solve").disabled = !image || !points.length;
 }
@@ -497,7 +529,8 @@ function showPoints() {
     const item = document.createElement("li"), what = document.createElement("span"), remove = document.createElement("button");
     what.className = "what";
     const fit = result?.candidates[shown]?.points[i];
-    what.textContent = `${i + 1}. ${label(p.name)} (${p.block.join(", ")})` + (fit ? `, ${fit.error.toFixed(1)} px off` : "");
+    const block = p.block ?? fit?.block;
+    what.textContent = `${i + 1}. ${label(p.name)}${block ? ` (${block.join(", ")})` : ""}` + (fit ? `, ${fit.error.toFixed(1)} px off` : "");
     remove.textContent = "Remove";
     remove.setAttribute("aria-label", `Remove block ${i + 1}`);
     remove.addEventListener("click", () => { points.splice(i, 1); changed(); });
@@ -621,18 +654,19 @@ $("fov").addEventListener("input", () => {
 $("solve").addEventListener("click", async () => {
   let number;
   try {
+    const structure = unknown();
     const body = {
-      template: $("template").value,
+      ...(structure ? { structure } : { template: $("template").value }),
       ...readCamera(),
       fov: $("fov").value.trim() ? readNumbers("fov", 1, "FOV") : null,
       radius: readNumbers("radius", 1, "Distance"),
-      points: points.map(({ block, pixel }) => ({ block, pixel })),
+      points: points.map(({ block, name, pixel }) => structure ? { type: name, pixel } : { block, pixel }),
     };
     changed();
     number = solveNumber;
     $("solve").disabled = true;
     $("solve").textContent = "Solving…";
-    const reply = await api("/api/solve", body);
+    const reply = await api(structure ? "/api/match" : "/api/solve", body);
     if (number !== solveNumber) return;
     result = reply;
     showResult(); showPoints(); drawShot();
@@ -663,15 +697,24 @@ function showResult() {
   if (shown) add(answer, "span", `choice ${shown + 1}, not the best fit`, "bad");
   else add(answer, "span", certain ? "certain" : "not certain", certain ? "good" : "bad");
   if (!shown) for (const doubt of doubts) add(box, "p", doubt[0].toUpperCase() + doubt.slice(1) + ".", "bad");
+  if (best.template) {
+    const others = shown ? [] : result.templates.filter(t => t !== best.template);
+    const line = add(box, "p", `Template ${templateLabel(best.template)}. `);
+    if (others.length) line.append(`These fit there about as well: ${others.map(templateLabel).join("; ")}. `);
+    const use = add(line, "button", "Continue with this template");
+    use.style.width = "auto";
+    use.addEventListener("click", () => useTemplate(best).catch(showError));
+  }
   add(box, "p", `The template covers blocks ${best.lowest.join(" ")} to ${best.highest.join(" ")}.`);
 
   const table = add(box, "table");
   const head = add(add(table, "thead"), "tr");
-  for (const title of ["Chunk", "Error", "FOV", "Yaw off by", "Rotation", "Overlay"]) add(head, "th", title);
+  for (const title of ["Chunk", ...(best.template ? ["Template"] : []), "Error", "FOV", "Yaw off by", "Rotation", "Overlay"]) add(head, "th", title);
   const body = add(table, "tbody");
   candidates.forEach((c, i) => {
     const row = add(body, "tr", undefined, i === shown ? "shown" : "");
     add(row, "td", c.chunk.join(", "));
+    if (c.template) add(row, "td", templateLabel(c.template));
     add(row, "td", `${c.rms.toFixed(1)} px`);
     add(row, "td", `${c.fov.toFixed(0)}°`);
     add(row, "td", `${c.yaw_error.toFixed(1)}°`);
@@ -682,6 +725,16 @@ function showResult() {
   });
 }
 
+// Keeps the clicks, now with the exact blocks that the matcher chose.
+async function useTemplate(candidate) {
+  const named = points.map(({ pixel }, i) => ({ ...candidate.points[i], pixel }));
+  $("template").value = candidate.template;
+  await loadTemplate();
+  if ($("template").value !== candidate.template) return;
+  points = named.map(({ block, name, pixel }) => ({ block, name, pixel }));
+  changed();
+}
+
 // ---------- start ----------
 
 async function start() {
@@ -689,10 +742,8 @@ async function start() {
   for (const [structure, templates] of groups) {
     const group = add($("template"), "optgroup");
     group.label = label(structure);
-    for (const t of templates) {
-      const parts = t.id.split("/").slice(1).filter(p => p !== "town_centers");
-      add(group, "option", label(parts.join(", "))).value = t.id;
-    }
+    add(group, "option", `${label(structure)}, template unknown`).value = UNKNOWN + structure;
+    for (const t of templates) add(group, "option", templateLabel(t.id)).value = t.id;
   }
   await loadTemplate();
 }

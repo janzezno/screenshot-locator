@@ -96,6 +96,55 @@ def test_a_given_fov_limits_the_search(client, portal_request):
 
 
 @pytest.fixture
+def match_request(portal_request):
+    types = ["chest", "obsidian", "obsidian", "gold_block", "gold_block", "obsidian", "obsidian"]
+    pixels = [p["pixel"] for p in portal_request.pop("points")]
+    del portal_request["template"]
+    points = [{"type": t, "pixel": p} for t, p in zip(types, pixels)]
+    return portal_request | {"structure": "ruined_portal", "points": points}
+
+
+def test_every_structure_has_block_types(client):
+    for structure in ("ruined_portal", "shipwreck", "pillager_outpost", "village"):
+        assert "chest" in client.get(f"/api/types/{structure}").get_json() or (
+            structure == "village"
+        )
+    assert client.get("/api/types/igloo").status_code == 404
+
+
+def test_matching_portal_9(client, cases, match_request):
+    result = client.post("/api/match", json=match_request).get_json()
+    best = result["candidates"][0]
+    assert result["certain"], result["doubts"]
+    assert (best["template"], result["templates"]) == (PORTAL, [PORTAL])
+    assert best["chunk"] == cases["portal_9"]["expect"]["chunk"]
+    assert [p["block"] for p in best["points"]] == [
+        p["block"] for p in cases["portal_9"]["points"]
+    ]
+    assert best["faces"]
+
+
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        ({"structure": "igloo"}, "structure"),
+        ({"structure": None}, "structure"),
+        ({"points": []}, "points"),
+        ({"points": [3]}, "point"),
+        ({"points": [{"type": "bell", "pixel": [1, 1]}]}, "block type"),
+        ({"points": [{"type": ["chest"], "pixel": [1, 1]}]}, "block type"),
+        ({"points": [{"type": "chest", "pixel": [1]}]}, "pixel"),
+        ({"points": [{"type": "chest", "pixel": [1, 1]}] * 31}, "points"),
+        ({"radius": [500]}, "search distance"),
+    ],
+)
+def test_bad_match_input_gets_an_explanation(client, match_request, change, message):
+    reply = client.post("/api/match", json=match_request | change)
+    assert reply.status_code == 400
+    assert message in reply.get_json()["error"]
+
+
+@pytest.fixture
 def outline_request(cases):
     return {
         **f3_of(cases["fov_block"]),
