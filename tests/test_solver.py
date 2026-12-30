@@ -5,6 +5,7 @@ from conftest import camera_of
 from locator.camera import Camera, focal_to_fov, fov_to_focal
 from locator.nbt import load_template
 from locator.placement import Orientation, Rules, Spread, load_spread, rules_for
+from locator.shapes import block_middle
 from locator.solver import solve
 
 SETS = {
@@ -16,12 +17,14 @@ SETS = {
 
 def solve_case(root, case):
     template = load_template(root / case["template"])
+    blocks = [tuple(p["block"]) for p in case["points"]]
     return solve(
         camera_of(case),
-        [p["block"] for p in case["points"]],
+        blocks,
         [p["pixel"] for p in case["points"]],
         rules_for(case["structure"], template.size),
         load_spread(root / f"data/structure_set/{SETS[case['structure']]}.json"),
+        middles=[block_middle(template.blocks[block]) for block in blocks],
     )
 
 
@@ -94,3 +97,14 @@ def test_mismatched_input_is_rejected():
     camera, pixels = view((16, 64, 16))
     with pytest.raises(ValueError):
         solve(camera, BLOCKS, pixels[:2], RULES, ANYWHERE)
+
+
+def test_clicks_on_the_middle_of_thin_blocks():
+    middles = np.tile([0.5, 0.5, 0.9], (len(BLOCKS), 1))
+    camera, _ = view((16, 64, 16))
+    turn = Orientation(1, True, (3, 3), (0, 0, 0))
+    placed = turn.apply(np.array(BLOCKS) + middles - 0.5) + np.array((16, 64, 16)) + 0.5
+    pixels = camera.project(placed, fov_to_focal(80, 1080))
+    best = solve(camera, BLOCKS, pixels, RULES, ANYWHERE, middles=middles, radius=4).best
+    assert (best.chunk, best.origin_y) == ((1, 1), 64)
+    assert best.rms < 0.1

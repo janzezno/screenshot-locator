@@ -14,12 +14,12 @@ from flask import Flask, abort, jsonify, request
 from PIL import Image
 
 from .calibration import FOV_LIMITS, calibrate_from_outline
-from .camera import Camera, focal_to_fov
+from .camera import FOV_EFFECTS, Camera, focal_to_fov
 from .f3 import read_f3
 from .matching import blocks_by_type, match
 from .nbt import load_template
 from .placement import load_spread, rules_for
-from .shapes import block_box, projected_faces, visible_blocks
+from .shapes import block_box, block_middle, projected_faces, visible_blocks
 from .solver import solve
 
 DATA = Path(__file__).resolve().parent.parent / "data"
@@ -76,11 +76,19 @@ def _read_camera(body):
 
 
 def _read_fov_range(body):
+    """FOVs to search: around the given FOV once the effects have changed it."""
+    effects = body.get("fov_effects", [])
+    if not isinstance(effects, list) or any(
+        not isinstance(e, str) or e not in FOV_EFFECTS for e in effects
+    ):
+        raise ValueError(f"fov_effects must be a list of {', '.join(FOV_EFFECTS)}")
     if body.get("fov") is None:
         return UNKNOWN_FOV
     (fov,) = _numbers(body, "fov", 1)
     if not FOV_LIMITS[0] <= fov <= FOV_LIMITS[1]:
         raise ValueError(f"FOV must be {FOV_LIMITS[0]} to {FOV_LIMITS[1]}")
+    for effect in set(effects):
+        fov *= FOV_EFFECTS[effect]
     return fov - FOV_MARGIN, fov + FOV_MARGIN
 
 
@@ -124,10 +132,14 @@ def _read_radius(body):
     return int(radius)
 
 
+def _middles(blocks, template):
+    return np.array([block_middle(template.blocks[block]) for block in blocks])
+
+
 def _describe(candidate, camera, blocks, pixels, template, frame_height):
-    centres = np.array(blocks) + 0.5
+    middles = np.array(blocks) + _middles(blocks, template)
     projected = candidate.camera(camera).project(
-        candidate.world_points(centres), candidate.focal
+        candidate.world_points(middles), candidate.focal
     )
     placed = candidate.world_blocks(list(template.blocks))
     return {
@@ -252,6 +264,7 @@ def create_app(data=DATA):
             pixels,
             rules_for(structure, template.size),
             open_spread(structure),
+            middles=_middles(blocks, template),
             frame_height=frame_height,
             fov_range=_read_fov_range(body),
             radius=radius,

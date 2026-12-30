@@ -19,7 +19,7 @@ import numpy as np
 
 from .camera import NEAR, fov_to_focal
 from .placement import orientations
-from .shapes import FULL, block_box, visible_blocks
+from .shapes import FULL, block_box, block_middle, visible_blocks
 from .solver import Candidate, _chunks_in_range, _doubts, _fit
 
 MIN_CLICKS = 6  # one more unknown per click than in the labelled solver
@@ -69,7 +69,11 @@ def block_type(structure, name):
 
 
 def blocks_by_type(structure, template):
-    """Type to array of block positions. Blocks buried on all sides are left out."""
+    """Type to array of block positions. Blocks buried on all sides are left out.
+
+    A position is moved by how far the middle of the block's shape is from the middle
+    of its cell. That is under half a block, so rounding gives the cell.
+    """
     blocks = visible_blocks(template)
     solid = {b.pos for b in blocks if block_box(b) == FULL}
     found = {}
@@ -81,7 +85,7 @@ def blocks_by_type(structure, template):
         ]  # fmt: skip
         kind = block_type(structure, block.name)
         if kind is not None and not all(pos in solid for pos in around):
-            found.setdefault(kind, []).append(block.pos)
+            found.setdefault(kind, []).append(block.pos + block_middle(block) - 0.5)
     return {kind: np.array(positions) for kind, positions in found.items()}
 
 
@@ -297,7 +301,7 @@ def _refine(camera, groups, offsets, kinds, rough, focal_range, yaws):
     best, seen = None, set()
     for _ in range(8):
         view = replace(camera, yaw=camera.yaw + yaw)
-        blocks = np.empty((len(offsets), 3), dtype=int)
+        blocks = np.empty((len(offsets), 3))
         for kind, clicks in groups.items():
             centres = orientation.apply(kinds[kind]) + origin + 0.5
             gaps = focal * view.directions(centres)[None] - offsets[clicks][:, None]
@@ -314,7 +318,7 @@ def _refine(camera, groups, offsets, kinds, rough, focal_range, yaws):
         yaw = float(yaws[i])
         if best is None or rms < best[1].rms:
             best = (
-                [tuple(int(v) for v in b) for b in blocks],
+                [tuple(int(v) for v in b) for b in np.rint(blocks)],
                 Candidate(chunk, y, orientation, focal, yaw, rms),
             )
     return best

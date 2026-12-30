@@ -54,6 +54,7 @@
   .bad { color: var(--bad); }
   .good { color: var(--good); }
   summary { margin-top: 10px; color: var(--dim); cursor: pointer; }
+  #effects { display: flex; flex-wrap: wrap; gap: 0 14px; }
   #types { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   #types button { width: auto; }
   #types button[aria-pressed=true] { background: #fff; color: #000; }
@@ -90,10 +91,15 @@
       <p id="f3Text" class="hint" aria-live="polite">Both are read from the screenshot if the F3 text is visible.</p>
     </div>
     <div class="wide">
-      <label for="fov">FOV, leave empty if unknown</label>
+      <label for="fov">FOV from the game settings, leave empty if unknown</label>
       <div class="row">
         <input id="fov" inputmode="decimal" autocomplete="off">
         <button id="measure">Measure</button>
+      </div>
+      <div id="effects" role="group" aria-label="What the player was doing, which changes the FOV">
+        <label class="inline"><input type="checkbox" value="underwater"> Underwater</label>
+        <label class="inline"><input type="checkbox" value="flying"> Flying</label>
+        <label class="inline"><input type="checkbox" value="sprinting"> Sprinting</label>
       </div>
       <p id="fovText" class="hint" aria-live="polite">Measure needs a block with the black outline in the same screenshot.</p>
     </div>
@@ -233,6 +239,7 @@ async function loadImage(file) {
   // to the previous screenshot.
   if (again) for (const id of ["xyz", "facing"]) { $(id).value = ""; typed[id] = false; }
   $("fov").value = "";                     // it can differ between screenshots
+  clearEffects();
   forgetMeasurement();
   fitImage();
   changed();
@@ -519,7 +526,7 @@ function showStep() {
     !image ? "Choose a screenshot first."
     : pendingPixel ? (unknown() ? "Now choose what kind of block it is." : "Now click the same block in the 3D view.")
     : pendingBlock ? "Now click the middle of that block in the screenshot."
-    : more > 0 ? `Click a block in the screenshot, at the middle of the whole block, not of its front face. ${more} more needed, best at different distances.${unknown() ? " Rare blocks such as chests and gold help most." : ""}`
+    : more > 0 ? `Click a block in the screenshot, at the middle of the whole block, not of its front face. For a trapdoor or slab, click the middle of the part you see. ${more} more needed, best at different distances.${unknown() ? " Rare blocks such as chests and gold help most." : ""}`
     : "Ready to solve. More blocks make the answer safer.";
   $("solve").disabled = !image || !points.length;
 }
@@ -548,6 +555,9 @@ addEventListener("keydown", e => {
 });
 
 // ---------- measuring the FOV ----------
+
+const effects = [...$("effects").querySelectorAll("input")];
+const clearEffects = () => { for (const box of effects) box.checked = false; };
 
 function forgetMeasurement() {
   measureNumber++;
@@ -595,6 +605,7 @@ async function addCorner(pixel) {
     measured.used = !reply.doubts.length;
     if (measured.used) {
       $("fov").value = reply.fov.toFixed(1);
+      clearEffects();                      // the measured FOV already includes them
       showMeasure(`Measured on block ${reply.block.join(" ")}, ${reply.rms.toFixed(1)} px off.`);
     } else {
       const guess = reply.fov ? `Perhaps FOV ${reply.fov.toFixed(0)}, but not certain: ` : "Not measured: ";
@@ -651,6 +662,10 @@ $("fov").addEventListener("input", () => {
   changed();
 });
 
+// A measured FOV would count the effect twice, so it is forgotten.
+for (const box of effects)
+  box.addEventListener("change", () => { forgetMeasurement(); changed(); });
+
 $("solve").addEventListener("click", async () => {
   let number;
   try {
@@ -659,6 +674,7 @@ $("solve").addEventListener("click", async () => {
       ...(structure ? { structure } : { template: $("template").value }),
       ...readCamera(),
       fov: $("fov").value.trim() ? readNumbers("fov", 1, "FOV") : null,
+      fov_effects: effects.filter(box => box.checked).map(box => box.value),
       radius: readNumbers("radius", 1, "Distance"),
       points: points.map(({ block, name, pixel }) => structure ? { type: name, pixel } : { block, pixel }),
     };

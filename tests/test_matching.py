@@ -6,7 +6,7 @@ from conftest import camera_of
 
 from locator import matching
 from locator.app import DATA, STRUCTURES, list_templates
-from locator.camera import Camera, fov_to_focal
+from locator.camera import FOV_EFFECTS, Camera, focal_to_fov, fov_to_focal
 from locator.matching import TooVague, _assign, block_type, blocks_by_type, match
 from locator.nbt import load_template
 from locator.placement import Orientation, Spread, load_spread, rules_for
@@ -145,3 +145,36 @@ def test_types_group_what_the_game_swaps():
     assert block_type("shipwreck", "dark_oak_planks") == "planks"
     assert block_type("pillager_outpost", "dark_oak_planks") == "dark_oak_planks"
     assert block_type("village", "jigsaw") is None
+
+
+NEW_VIEWS = ["giant_portal", "sea_portal", "desert_village", "sideways_ship"]
+
+
+@pytest.mark.parametrize("name", NEW_VIEWS)
+def test_labelled_game_screenshots(cases, name):
+    case = cases[name]
+    result = match_case(case, templates_of(case["structure"]), frame_height=1440)
+    best = result.matches[0].candidate
+    assert not result.doubts
+    assert best.chunk == tuple(case["expect"]["chunk"])
+    assert case["template"] in [f"data/structure/{t}.nbt" for t in result.templates]
+    # The FOV was searched, so this also checks what the game does to the setting.
+    fov = case["fov_setting"] * np.prod([FOV_EFFECTS[e] for e in case["fov_effects"]])
+    assert focal_to_fov(best.focal, 1440) == pytest.approx(fov, abs=1)
+
+
+@pytest.mark.parametrize("name", NEW_VIEWS)
+def test_game_screenshots_without_the_true_template(cases, name):
+    case = cases[name]
+    # Whole, degraded and zombie versions share their blocks, so all of them go.
+    base = case["template"].split("/")[-1].removesuffix(".nbt").removesuffix("_degraded")
+    others = {k: v for k, v in templates_of(case["structure"]).items() if base not in k}
+    assert match_case(case, others, frame_height=1440).doubts
+
+
+def test_positions_of_thin_blocks_round_to_their_cell():
+    template = load_template(DATA / "structure/shipwreck/sideways_full.nbt")
+    found = blocks_by_type("shipwreck", template)["trapdoor"]
+    assert np.abs(found - np.rint(found)).max() == pytest.approx(0.405)
+    for position in np.rint(found).astype(int):
+        assert template.blocks[tuple(position)].name.endswith("trapdoor")

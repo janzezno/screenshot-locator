@@ -119,6 +119,7 @@ def solve(
     rules,
     spread,
     *,
+    middles=0.5,
     frame_height=1080,
     fov_range=(60, 110),
     max_yaw_error=4.0,
@@ -128,7 +129,8 @@ def solve(
     """Rank start chunks by how well they explain the labelled blocks.
 
     `blocks` are template block indices and `pixels` the screenshot positions of
-    their centres. `radius` is the search distance in chunks.
+    their middles. `middles` is where in its cell each block's middle is, one for all
+    or shape (n, 3). `radius` is the search distance in chunks.
 
     While the player turns, the picture and the F3 text can be a few degrees
     apart, so the yaw may differ from F3 by up to `max_yaw_error`.
@@ -142,12 +144,13 @@ def solve(
     focal_range = sorted(fov_to_focal(fov, frame_height) for fov in fov_range)
     heights = np.arange(*y_range)
     chunks = _chunks_in_range(camera.eye, radius, spread)
+    clicked = blocks + np.asarray(middles) - 0.5
 
     def search(chunks, step):
         steps = int(max_yaw_error / step + 1e-9)
         yaw_errors = np.arange(-steps, steps + 1) * step
         return _search(
-            camera, blocks, offsets, rules, chunks, heights, focal_range, yaw_errors
+            camera, clicked, offsets, rules, chunks, heights, focal_range, yaw_errors
         )
 
     candidates = search(chunks, COARSE_YAW_STEP) if len(chunks) else []

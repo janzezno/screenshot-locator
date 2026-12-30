@@ -53,6 +53,14 @@ def block_box(block):
     return FULL
 
 
+def block_middle(block):
+    """Middle of the block's shape inside its cell, which is what a user clicks.
+
+    A trapdoor or a slab is not in the middle of its cell.
+    """
+    return np.mean(block_box(block), axis=0)
+
+
 def projected_faces(camera, candidate, template):
     """Outlines of the faces that point at the camera, far to near, shape (n, 4, 2).
 

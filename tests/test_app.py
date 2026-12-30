@@ -188,3 +188,17 @@ def test_unreadable_image_gets_an_explanation(client, data):
 
 def test_other_host_names_are_refused(client):
     assert client.get("/", headers={"Host": "evil.example"}).status_code == 400
+
+
+def test_fov_effects_change_the_searched_fov(client, portal_request):
+    # The picture has FOV 90, which is a setting of 105 seen underwater.
+    request = portal_request | {"fov": [105]}
+    assert not client.post("/api/solve", json=request).get_json()["certain"]
+    request["fov_effects"] = ["underwater"]
+    assert client.post("/api/solve", json=request).get_json()["certain"]
+
+
+@pytest.mark.parametrize("effects", ["flying", ["swimming"], [["flying"]]])
+def test_unknown_fov_effects_are_refused(client, portal_request, effects):
+    reply = client.post("/api/solve", json=portal_request | {"fov_effects": effects})
+    assert reply.status_code == 400 and "fov_effects" in reply.get_json()["error"]
