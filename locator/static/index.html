@@ -878,6 +878,8 @@ function showResult() {
   if (!shown && checking) add(box, "p", "Checking whether one of the blocks is off…", "hint");
   if (!shown && suspect !== null)
     add(box, "p", `Check block ${suspect + 1}, ${label(points[suspect].name)}: the other blocks agree with each other without it. Is it the right block, and is the marker on ${ { middle: "its middle", face: "the middle of that face", corner: "that corner" }[spotKind(points[suspect].spot)]}? Drag the marker or remove the block, then solve again.`, "bad");
+  if (!shown && !certain && !checking && suspect === null)
+    add(box, "p", "To help settle it, click one more block, far from your other clicks in the picture, and solve again.", "hint");
   if (best.template) {
     const others = shown ? [] : result.templates.filter(t => t !== best.template);
     const line = add(box, "p", `Template ${templateLabel(best.template)}. `);

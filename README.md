@@ -52,6 +52,7 @@ For a good result:
 - If you chose a template, you can click corners or the middles of faces instead: switch above the 3D view. A dot there shows which one you picked.
 - Choose blocks at different distances.
 - If the answer is not certain, the page may name a block to check. Drag its marker to the right place and solve again.
+- If it names none, click one more block, far from your other clicks in the picture. That helps more than a block close to them.
 
 To continue later, press **Save clicks**. It downloads a small file with your clicks and the values you entered. Load the same screenshot again, then press **Load clicks**, or drop both files on the page. The file contains the coordinates from the screenshot, so share it only if you would share those.
 
