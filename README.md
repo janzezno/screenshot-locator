@@ -12,7 +12,8 @@ It runs as a web page on your own computer. Screenshots are not uploaded anywher
 
 You need:
 
-- Linux and Python 3.14 (older versions and other systems are not tested)
+- Python 3.14 (older versions are not tested)
+- Linux. Windows and macOS should work too, except for the seed search, but are not tested
 - Minecraft Java 26.1 or newer, installed by the official launcher
 - `gcc`, only for the seed search
 
@@ -25,9 +26,13 @@ python3 -m venv .venv
 .venv/bin/python -m locator.app
 ```
 
+On Windows, use `python -m venv .venv`, and `.venv\Scripts\python` in place of `.venv/bin/python`. Install the packages with `.venv\Scripts\python -m pip install -r requirements.txt`.
+
 Then open http://127.0.0.1:5000.
 
-`get_data.py` copies the structure files out of the newest release you have installed into `data/`. To use another one, add for example `--version 26.2`. They belong to Mojang, so they are not in this repository. If your game is not in `~/.minecraft`, set `MINECRAFT_DIR`.
+`get_data.py` copies the structure files out of the newest release you have installed into `data/`. To use another one, add for example `--version 26.2`. They belong to Mojang, so they are not in this repository. If your game is not in its usual folder, set `MINECRAFT_DIR`.
+
+The desert pyramid, jungle temple and swamp hut need the Java that comes with the game. If it is not found, start that version once, or set `GAME_JAVA` to the `java` program of a JDK 25. The other structures work without it.
 
 ## Use
 

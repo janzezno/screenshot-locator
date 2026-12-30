@@ -51,7 +51,7 @@ STRUCTURES = {
     "pillager_outpost": ("pillager_outposts", "watchtower*.nbt"),
     "village": ("villages", "**/town_centers/*.nbt"),
     "igloo": ("igloos", "top.nbt"),  # the basement is out of sight
-    "desert_pyramid": ("desert_pyramids", "*.nbt"),  # this and the next two: tools/extract_structures.sh
+    "desert_pyramid": ("desert_pyramids", "*.nbt"),  # this and the next two: made by tools/get_data.py
     "jungle_temple": ("jungle_temples", "*.nbt"),
     "swamp_hut": ("swamp_huts", "*.nbt"),
 }

@@ -33,7 +33,7 @@ import net.minecraft.world.level.levelgen.structure.structures.SwampHutPiece;
 
 /**
  * Writes the structures that the game builds in code as template files. This runs that
- * code in an empty world and records the blocks. See tools/extract_structures.sh.
+ * code in an empty world and records the blocks. Started by tools/get_data.py.
  *
  * Arguments: output folder, and optionally the direction they face. The default, south,
  * is the one in which the game neither turns nor mirrors them.
