@@ -43,7 +43,9 @@ SETS = {
     "jungle_temple": ("jungle_temples", 32, 8, ["jungle_temple"]),
     "swamp_hut": ("swamp_huts", 32, 8, ["swamp_hut"]),
     "abandoned_camp": ("abandoned_camp", 37, 8, []),
+    "ancient_city": ("ancient_cities", 24, 8, []),
 }
+CENTRES = [f"city_center_{i}" for i in range(1, 4)]
 TENTS = [f"tent_forest_{i}" for i in range(1, 11)]
 WORLD = 1234567890123  # invented
 
@@ -83,6 +85,17 @@ def data(tmp_path):
     (pool / "forest.json").write_text(json.dumps({"elements": elements}))
     for name in TENTS:
         (tents / f"{name}.nbt").touch()
+    pool = tmp_path / "template_pool/ancient_city"
+    centres = tmp_path / "structure/ancient_city/city_center"
+    pool.mkdir(parents=True)
+    centres.mkdir(parents=True)
+    elements = [
+        {"weight": 1, "element": {"location": f"minecraft:ancient_city/city_center/{name}"}}
+        for name in CENTRES
+    ]
+    (pool / "city_center.json").write_text(json.dumps({"elements": elements}))
+    for name in CENTRES:
+        (centres / f"{name}.nbt").touch()
     return tmp_path
 
 
@@ -102,6 +115,9 @@ def plant(data):
         elif structure == "abandoned_camp":
             centers = tuple(load_start_pool(data / "template_pool/abandoned_camp/tent/forest.json"))
             names = TENTS
+        elif structure == "ancient_city":
+            centers = tuple(load_start_pool(data / "template_pool/ancient_city/city_center.json"))
+            names = CENTRES
         elif structure == "igloo":
             names = ["top"]
         elif structure in BUILT_IN_CODE:
@@ -161,6 +177,35 @@ def test_page_finds_the_seed_with_camps(plant, data):
     assert reply["certain"], reply
     assert reply["candidates"][0]["structure_seed"] == str(WORLD)
     assert all(reply["candidates"][0]["variants"])
+
+
+def test_page_finds_the_seed_with_cities(plant, data):
+    kinds = ("ancient_city", "ancient_city", "ruined_portal", "shipwreck", "shipwreck")
+    listed = [as_request(plant(s, (i, 1 - i))) for i, s in enumerate(kinds)]
+    for item in listed[:2]:
+        item["template"] = f"ancient_city/city_center/{item['template'].split('/')[-1]}"
+    reply = create_app(data).test_client().post("/api/seed", json={"structures": listed}).get_json()
+    assert reply["certain"], reply
+    assert reply["candidates"][0]["structure_seed"] == str(WORLD)
+    assert all(reply["candidates"][0]["variants"])
+
+
+def test_ranges_that_are_a_power_of_two(plant):
+    # The city is the second structure here, so it is tested in the fast loop. The search
+    # must find the same seeds as with the city only checked afterwards.
+    others = [plant("igloo", (0, 0)), plant("shipwreck", (1, 1)), plant("shipwreck", (-1, 2))]
+    city = plant("ancient_city", (2, -1))
+    seeds = structure_seeds([*others, city])
+    without = structure_seeds(others)
+    assert WORLD in seeds
+    assert seeds.tolist() == without[chunk_fits(city, without)].tolist()
+
+
+def test_cities_alone_would_take_too_long(plant):
+    cities = [plant("ancient_city", (i, 0)) for i in range(4)]
+    assert search_steps(cities) == 2**48
+    with pytest.raises(ValueError, match="too long"):
+        find_seed(cities)
 
 
 @pytest.mark.parametrize("structure", BUILT_IN_CODE)

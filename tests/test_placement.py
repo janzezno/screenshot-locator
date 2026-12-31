@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 
+from locator.nbt import parse_nbt
 from locator.placement import (
     Orientation,
     Spread,
@@ -46,6 +47,31 @@ def test_igloo_turns_around_its_middle():
     rules = rules_for("igloo", (7, 5, 8))
     turned = [tuple(int(v) for v in o.apply((0, 0, 0))) for o in orientations(rules)]
     assert turned == [(0, 0, 0), (8, 0, 2), (6, 0, 10), (-2, 0, 8)]
+
+
+def test_city_centre_turns_around_its_anchor():
+    # Checked against twelve cities in saved worlds from 1.21.11, 26.2 and 26.3: the lowest
+    # corner of the template at y -52, and at these places next to the start chunk's corner.
+    rules = rules_for("ancient_city", (18, 31, 41))
+    turned = [tuple(int(v) for v in o.apply((0, 0, 0))) for o in orientations(rules)]
+    assert turned == [(-13, -24, -20), (20, -24, -13), (13, -24, 20), (-20, -24, 13)]
+    assert rules.height - 24 == -52
+    assert rules.heights((-64, 320)) == (-28, -27)
+    assert rules_for("igloo", (7, 5, 8)).heights((-64, 320)) == (-64, 320)
+
+
+@pytest.mark.needs_data
+@pytest.mark.parametrize("number", [1, 2, 3])
+def test_city_anchor_is_where_the_rules_say(root, number):
+    path = root / f"data/structure/ancient_city/city_center/city_center_{number}.nbt"
+    anchors = [
+        tuple(block["pos"])
+        for block in parse_nbt(path.read_bytes())["blocks"]
+        if block.get("nbt", {}).get("name") == "minecraft:city_anchor"
+    ]
+    assert len(anchors) == 1
+    rules = rules_for("ancient_city", (18, 31, 41))
+    assert all(tuple(o.apply(anchors[0])) == (0, 0, 0) for o in orientations(rules))
 
 
 def test_pyramid_fills_the_same_blocks_in_every_direction():

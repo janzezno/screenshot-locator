@@ -5,13 +5,15 @@
 //   ADD    region hash plus salt, modulo 2^48
 //   RANGE  spacing - separation
 //   X Z    chunk offset within the region, each 0 to RANGE - 1
-// At least two. The first is the pivot: the one the search steps through.
+// At least two. The first is the pivot: the one the search steps through. Its RANGE must not
+// be a power of two.
 // Writes each seed as 8 bytes in native order to stdout, and the finished percentage
 // of this share to stderr, one number per line.
 //
 // java.util.Random keeps 48 bits of state, and nextInt(RANGE) is the top 31 bits
-// modulo RANGE. (The rare retry inside nextInt, about 1 in 10^8, is ignored.)
-// - Low bits: if RANGE is even, the lowest bits of the result depend only on the low
+// modulo RANGE. (The rare retry inside nextInt, about 1 in 10^8, is ignored.) If RANGE is
+// a power of two, it is the highest bits instead, and the low bits say nothing.
+// - Low bits: if RANGE is even and not a power of two, the lowest bits of the result depend only on the low
 //   20 bits of the seed. That removes most low parts before the upper 28 bits matter.
 // - Pivot: the search runs over the state after its first step, where X fixes the
 //   upper bits modulo the odd part of RANGE, so only every 25th, 13th... is visited.
@@ -42,6 +44,13 @@ static uint64_t seed_of(uint64_t state) {
     return ((((state - 11) * A_INVERSE) ^ A) - list[0].add) & MASK;
 }
 
+static int is_power(uint32_t n) { return !(n & (n - 1)); }
+
+// nextInt(range) from the 31 bits that the generator gives it.
+static uint32_t draw(uint32_t range, uint32_t bits) {
+    return is_power(range) ? (uint32_t)(((uint64_t)range * bits) >> 31) : bits % range;
+}
+
 // Only the bits below 20 of `seed` have to be right.
 static int low_bits_fit(uint64_t seed) {
     for (int i = 0; i < count; i++) {
@@ -58,9 +67,9 @@ static int fits(uint64_t seed) {
     for (int i = 1; i < count; i++) {
         const Structure *s = &list[i];
         uint64_t r = next(((seed + s->add) ^ A) & MASK);
-        if ((uint32_t)(r >> 17) % s->range != s->x) return 0;
+        if (draw(s->range, (uint32_t)(r >> 17)) != s->x) return 0;
         r = next(r);
-        if ((uint32_t)(r >> 17) % s->range != s->z) return 0;
+        if (draw(s->range, (uint32_t)(r >> 17)) != s->z) return 0;
     }
     return 1;
 }
@@ -76,10 +85,12 @@ static uint32_t inverse_of(uint32_t n) {
 
 // Finds the numbers that equal WANT modulo ODD, without a division: the difference is a
 // multiple of ODD when its product with INVERSE is at most LIMIT.
+// For a power of two, the same formula checks that the number is in the right part of 2^31.
 typedef struct { uint32_t odd, want, inverse, limit; } Test;
 
 static Test test_for(uint32_t range, uint32_t wanted) {
-    const uint32_t odd = odd_part(range);
+    const uint32_t odd = odd_part(range), part = (1u << 31) / range;
+    if (is_power(range)) return (Test){1, 1 + wanted * part, 1, part - 1};
     return (Test){odd, wanted % odd, inverse_of(odd), UINT32_MAX / odd};
 }
 
@@ -130,9 +141,10 @@ int main(int argc, char **argv) {
         s->x = strtoul(a[2], NULL, 10);
         s->z = strtoul(a[3], NULL, 10);
         if (!s->range || s->x >= s->range || s->z >= s->range) return 2;
-        s->low = (s->range & -s->range) - 1;
+        s->low = is_power(s->range) ? 0 : (s->range & -s->range) - 1;
         if (s->low > 7) s->low = 7; // only bits 17 to 19 are in the low part
     }
+    if (is_power(list[0].range)) return 2;
     const uint32_t range = list[0].range, odd = odd_part(range);
     const Test z = test_for(range, list[0].z), x2 = test_for(list[1].range, list[1].x);
     const uint64_t add = (list[1].add - list[0].add) & MASK;

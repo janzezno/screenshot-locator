@@ -17,7 +17,8 @@ _PLANTS = ("dandelion", "short_grass", "tall_grass", "potted_cactus", "potted_de
 _THIN = 0.19
 # The box of these is only roughly their shape, so its corners are not on the block.
 _ROUGH = {"bell", "cauldron", "chest", "dirt_path", "jigsaw", "lava", "vine", "water",
-          "cobweb", "cocoa", "oxidized_copper_golem_statue", "water_cauldron"}  # fmt: skip
+          "cobweb", "cocoa", "oxidized_copper_golem_statue", "water_cauldron",
+          "candle", "lectern", "piston_head", "sculk_sensor", "soul_fire"}  # fmt: skip
 _ROUGH_ENDINGS = ("_door", "_wall_banner", "_bed")
 MIDDLE = (0.5, 0.5, 0.5)
 # A door or open trapdoor sits on the side opposite to where it faces.
@@ -58,8 +59,12 @@ def block_box(block):
         return _PANELS.get(properties.get("facing"), FULL)
     if name in ("pink_petals", "wildflowers", "lily_pad"):
         return (0, 0, 0), (1, 1 / 16, 1)
-    if name.endswith("_carpet"):
+    if name.endswith("_carpet") or name == "redstone_wire":
         return (0, 0, 0), (1, 1 / 16, 1)
+    if name in ("repeater", "comparator"):
+        return (0, 0, 0), (1, 2 / 16, 1)
+    if name == "candle":
+        return (5 / 16, 0, 5 / 16), (11 / 16, 6 / 16, 11 / 16)
     if name == "straw_bed":
         return (0, 0, 0), (1, 4 / 16, 1)
     if name.endswith("_bed"):

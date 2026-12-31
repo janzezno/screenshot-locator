@@ -10,7 +10,7 @@ You click a few blocks of the structure in the screenshot and say which blocks t
 
 It runs as a web page on your own computer, on Windows, macOS and Linux. Screenshots are not uploaded anywhere.
 
-**Supported structures:** ruined portals, shipwrecks, villages (the town centre), pillager outposts, igloos, desert pyramids, jungle temples, swamp huts and abandoned camps (the tent).
+**Supported structures:** ruined portals, shipwrecks, villages (the town centre), pillager outposts, igloos, desert pyramids, jungle temples, swamp huts, abandoned camps (the tent) and ancient cities (the city centre with the big frame).
 
 ## Setup
 
@@ -160,7 +160,7 @@ To continue later, press **Save clicks**. It downloads a small file with your cl
 
 After solving, add the structure to the seed search. This part needs a [C compiler](#c-compiler-for-the-seed-search).
 
-The search needs at least 3 structures from one world. Five usually give one answer if a ruined portal, a shipwreck and a village are among them. An abandoned camp helps as much as those, but only worlds generated in 26.3 or newer have them. The other types share a grid size, so together they tell less.
+The search needs at least 3 structures from one world. Five usually give one answer if a ruined portal, a shipwreck and a village are among them. An ancient city or an abandoned camp helps too, but only worlds generated in 1.19 or newer have cities, and only 26.3 or newer has camps. The other types share a grid size, so together they tell less.
 
 If no seed is certain, the tool checks whether one structure is wrong, for example solved a chunk off or from another world, and names the one to look at first. That usually needs at least six structures.
 
@@ -171,6 +171,7 @@ If no seed is certain, the tool checks whether one structure is wrong, for examp
 - By default it searches 16 chunks around the player, and 32 at most.
 - "Certain" is about the chunk. The rotation can be wrong for buildings that look alike from several sides.
 - Abandoned camps need `data/` from 26.3 or newer. If they are missing from the list, install a newer version and run `get_data.py` again. They were compared with six camps in saved worlds, but not yet tested on a real screenshot.
+- Ancient cities can only be solved from the city centre, not from the ruins and walls around it. If sculk has grown over a block, click it only if you know which block is under it. They were compared with twelve cities in saved worlds, but not yet tested on a real screenshot.
 - Pillager outposts have only been tested on one real screenshot, which was not certain.
 
 Please don't use this to find players on a live stream, or on servers whose rules forbid it.

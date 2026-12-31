@@ -147,7 +147,7 @@ def solve(
 
     offsets = pixels - np.asarray(camera.centre)
     focal_range = sorted(fov_to_focal(fov, frame_height) for fov in fov_range)
-    heights = np.arange(*y_range)
+    heights = np.arange(*rules.heights(y_range))
     chunks = _chunks_in_range(camera.eye, radius, spread)
     clicked = blocks + np.asarray(middles) - 0.5
 

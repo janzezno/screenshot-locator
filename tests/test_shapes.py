@@ -63,6 +63,8 @@ def test_flat_blocks():
     assert block_box(Block((0, 0, 0), "white_carpet"))[1] == (1, 1 / 16, 1)
     assert block_box(Block((0, 0, 0), "red_bed"))[1] == (1, 9 / 16, 1)
     assert block_box(Block((0, 0, 0), "straw_bed"))[1] == (1, 4 / 16, 1)
+    assert block_box(Block((0, 0, 0), "redstone_wire"))[1] == (1, 1 / 16, 1)
+    assert block_box(Block((0, 0, 0), "repeater"))[1] == (1, 2 / 16, 1)
 
 
 def test_slab_boxes():
@@ -86,6 +88,6 @@ def test_stairs_have_corners_only_on_their_flat_side(half, flat):
     assert len(corners) == 4 and {y for _, y, _ in corners} == {flat}
 
 
-@pytest.mark.parametrize("name", ["chest", "oak_fence", "torch", "oak_door", "red_bed"])
+@pytest.mark.parametrize("name", ["chest", "oak_fence", "torch", "oak_door", "red_bed", "candle"])
 def test_rough_shapes_have_only_a_middle(name):
     assert click_spots(Block((0, 0, 0), name)) == [MIDDLE]

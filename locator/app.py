@@ -23,6 +23,7 @@ from .nbt import load_template
 from .placement import load_spread, rules_for
 from .seed import (
     MAX_STRUCTURES,
+    STARTS_FROM_POOL,
     Cancelled,
     Job,
     Sighting,
@@ -57,6 +58,7 @@ STRUCTURES = {
     "jungle_temple": ("jungle_temples", "*.nbt"),
     "swamp_hut": ("swamp_huts", "*.nbt"),
     "abandoned_camp": ("abandoned_camp", "tent/*/*.nbt"),  # from 26.3 on; the tent comes first
+    "ancient_city": ("ancient_cities", "city_center/*.nbt"),  # the other pieces join the centre
 }
 MAX_RADIUS = 32  # chunks; memory and time grow with the square of this
 MAX_POINTS = 100
@@ -192,11 +194,14 @@ def _read_sightings(body, templates, data):
             raise ValueError("mirror must be true or false")
         structure = templates[name]
         start_pool = ()
-        if structure in ("village", "abandoned_camp"):
-            pools = data / "template_pool" / structure
+        if structure in STARTS_FROM_POOL:
             kind = name.split("/")
-            path = f"{kind[1]}/town_centers.json" if structure == "village" else f"tent/{kind[2]}.json"
-            start_pool = tuple(load_start_pool(pools / path))
+            path = {
+                "village": f"{kind[1]}/town_centers.json",
+                "abandoned_camp": f"tent/{kind[2]}.json",
+                "ancient_city": "city_center.json",
+            }[structure]
+            start_pool = tuple(load_start_pool(data / "template_pool" / structure / path))
         sightings.append(
             Sighting(
                 structure,

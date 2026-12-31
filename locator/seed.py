@@ -42,6 +42,8 @@ CHUNKS_RIGHT = 0.95
 VARIANT_RIGHT = 0.9
 SAMPLES = 1 << 16
 
+# Structures whose first piece is drawn from a template pool.
+STARTS_FROM_POOL = ("village", "abandoned_camp", "ancient_city")
 PORTALS = [f"portal_{i}" for i in range(1, 11)]
 GIANT_PORTALS = [f"giant_portal_{i}" for i in range(1, 4)]
 _SHIPS = [f"{side}_{part}" for side in ("sideways", "rightsideup") for part in ("full", "fronthalf", "backhalf")]
@@ -76,7 +78,7 @@ def load_grid(path):
 
 
 def load_start_pool(path):
-    """Names of the pieces a village or camp can start with, each as often as its weight."""
+    """Names of the pieces a structure can start with, each as often as its weight."""
     elements = json.loads(Path(path).read_text())["elements"]
     return [
         e["element"]["location"].rsplit("/", 1)[-1] for e in elements for _ in range(e["weight"])
@@ -93,7 +95,7 @@ class Sighting:
     rotation: int  # clockwise quarter turns
     mirror: bool
     grid: Grid
-    start_pool: tuple[str, ...] = ()  # only for villages and abandoned camps
+    start_pool: tuple[str, ...] = ()  # only for STARTS_FROM_POOL
 
 
 class Random:
@@ -178,7 +180,7 @@ def variant_fits(sighting, seeds):
         random.state = state
         beached = _index_in(BEACHED_SHIPS, template)[random.int(len(BEACHED_SHIPS))]
         return fits & (ocean | beached)
-    if sighting.structure in ("village", "abandoned_camp"):
+    if sighting.structure in STARTS_FROM_POOL:
         names = sighting.start_pool
         return fits & _index_in(names, template)[random.int(len(names))]
     return fits  # outposts and igloos have a single template
@@ -289,8 +291,14 @@ def _odd_part(number):
     return number // (number & -number)
 
 
+def _is_power_of_two(number):
+    return _odd_part(number) == 1
+
+
 def _low_bits(sighting):
     """How many bits of X and Z the low part of the seed decides."""
+    if _is_power_of_two(sighting.grid.range):
+        return 0  # the game takes the highest bits then
     even = sighting.grid.range // _odd_part(sighting.grid.range)
     return 2 * min(3, even.bit_length() - 1)
 
@@ -352,8 +360,15 @@ def _program():
 def structure_seeds(sightings, job=None):
     """Every 48-bit seed that puts all sightings in their chunks."""
     job = job or Job()
-    # The first two are tested in the fast loop, so they should rule out the most.
-    ordered = sorted(sightings, key=lambda s: -_odd_part(s.grid.range))
+    # The first two are tested in the fast loop, so they should rule out the most. The search
+    # can't step through a range that is a power of two, so the first is never one.
+    def strength(sighting):
+        size = sighting.grid.range
+        return size if _is_power_of_two(size) else _odd_part(size)
+
+    first = max(sightings, key=lambda s: _odd_part(s.grid.range))
+    rest = [s for s in sightings if s is not first]
+    ordered = [first, *sorted(rest, key=strength, reverse=True)]
     arguments = []
     for s in ordered:
         offset = (c % s.grid.spacing for c in s.chunk)
@@ -412,7 +427,7 @@ def find_seed(sightings, shown=5, job=None):
     if chance > MAX_CHANCE_SEEDS:
         raise ValueError("these structures allow too many seeds; add another one")
     if search_steps(sightings) > MAX_STEPS:
-        raise ValueError("this search would take too long; add a structure other than a ruined portal")
+        raise ValueError("this search would take too long; add another structure, best a shipwreck")
 
     seeds = structure_seeds(sightings, job)
     if not len(seeds):

@@ -65,6 +65,7 @@ body:
         - Jungle temple
         - Swamp hut
         - Abandoned camp
+        - Ancient city
   - type: input
     id: fov
     attributes:

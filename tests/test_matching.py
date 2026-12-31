@@ -9,7 +9,7 @@ from locator.app import DATA, STRUCTURES, list_templates
 from locator.camera import FOV_EFFECTS, Camera, focal_to_fov, fov_to_focal
 from locator.matching import TooVague, _assign, block_type, blocks_by_type, match
 from locator.nbt import load_template
-from locator.placement import Orientation, Spread, load_spread, rules_for
+from locator.placement import Orientation, Spread, load_spread, orientations, rules_for
 
 
 def templates_of(structure):
@@ -159,6 +159,8 @@ def test_types_group_what_the_game_swaps():
     assert block_type("village", "jigsaw") is None
     assert block_type("abandoned_camp", "grass_block") is None
     assert block_type("abandoned_camp", "dirt_path") == "dirt_path"
+    assert block_type("ancient_city", "cracked_deepslate_tiles") == "deepslate_tiles"
+    assert block_type("ancient_city", "deepslate") is None
 
 
 @pytest.mark.needs_data
@@ -179,6 +181,25 @@ def test_made_up_view_of_a_tent():
     assert result.matches[0].candidate.chunk == (0, 0)
     assert result.matches[0].candidate.orientation.rotation == 3
     assert result.templates == [name]
+
+
+@pytest.mark.needs_data
+def test_made_up_view_of_a_city():
+    cities = templates_of("ancient_city")
+    rules, kinds = cities["ancient_city/city_center/city_center_2"]
+    placed = orientations(rules)[1]  # chunk (0, 0) is one the game may use
+    clicks = [("reinforced_deepslate", i) for i in (0, 10, 30, -1)]
+    clicks += [("candle", 0), ("candle", -1), ("gray_wool", 0), ("gray_wool", -1)]
+    blocks = np.array([kinds[kind][i] for kind, i in clicks])
+    camera = Camera((3.5, -35.0, -38.5), 0, 5)
+    pixels = camera.project(placed.apply(blocks) + [0, -28, 0] + 0.5, fov_to_focal(90, 1080))
+    assert np.isfinite(pixels).all()
+    spread = load_spread(DATA / "structure_set/ancient_cities.json")
+    result = match(camera, [kind for kind, _ in clicks], pixels, cities, spread)
+    assert not result.doubts
+    assert result.matches[0].candidate.chunk == (0, 0)
+    assert result.matches[0].candidate.origin_y == -28
+    assert result.matches[0].candidate.orientation.rotation == 1
 
 
 NEW_VIEWS = ["giant_portal", "sea_portal", "desert_village", "sideways_ship", "desert_pyramid"]

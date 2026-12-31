@@ -74,6 +74,10 @@ def block_type(structure, name):
         return None  # in the floor inside, and too easy to mix up with the desert
     if structure == "abandoned_camp" and name in _GROUND_COVER:
         return None  # looks like the ground around the camp, and can change with time
+    if structure == "ancient_city":
+        if name == "deepslate":
+            return None  # looks like the natural stone around the city
+        return name.removeprefix("cracked_")  # the game cracks some of the bricks and tiles
     if structure == "shipwreck":  # each ship picks its own woods
         return _WOODS.sub("", name)
     return name.removeprefix("mossy_")
@@ -396,7 +400,7 @@ def match(
         kinds = {kind: kinds[kind] for kind in groups}
         found = _rough(
             camera, types, offsets, kinds, anchor, rules, chunks, focals,
-            max_yaw_error, y_range, frame_height / 1080, count,
+            max_yaw_error, rules.heights(y_range), frame_height / 1080, count,
         )  # fmt: skip
         return [(result, name) for result in found]
 

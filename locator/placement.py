@@ -47,6 +47,12 @@ class Rules:
     # Left and right look the same, at least from most sides, so a user can't tell which of
     # the two they clicked.
     symmetric: bool = False
+    # Height of the start piece, where the game always uses the same one.
+    height: int | None = None
+
+    def heights(self, y_range):
+        """First height to search and the one after the last, within `y_range` if unknown."""
+        return y_range if self.height is None else (self.height, self.height + 1)
 
 
 def rules_for(structure, size):
@@ -56,6 +62,10 @@ def rules_for(structure, size):
     if structure == "pillager_outpost":
         # The watchtower joins the base plate at one of two entrance jigsaws.
         return Rules(shifts=((0, 0, 0), (1, 0, 0)))
+    if structure == "ancient_city":
+        # The game puts the city_anchor jigsaw, in the top of the big frame, at the chunk
+        # corner and turns the city centre around it. The three centres have it at the same block.
+        return Rules(shifts=((-13, -24, -20),), height=-28)
     if structure == "ruined_portal":
         return Rules(pivot=(size[0] // 2, size[2] // 2), can_mirror=True)
     if structure == "shipwreck":
