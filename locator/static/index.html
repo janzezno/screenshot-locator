@@ -117,6 +117,17 @@
   #zoom .hint { margin: 0 8px 0 6px; }
 
   /* Structure */
+  #searchBox { position: relative; margin-bottom: 8px; }
+  #matches {
+    position: absolute; inset: 38px 0 auto; z-index: 2; max-height: 320px; overflow-y: auto; scrollbar-width: thin;
+    padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--field);
+    box-shadow: 0 4px 16px rgb(0 0 0 / .5);
+  }
+  #matches p { margin: 0; padding: 6px; }
+  #matches [role=option] { padding: 5px 6px; border-radius: 4px; cursor: pointer; overflow-wrap: anywhere; }
+  #matches [role=option]:hover { background: var(--raised); }
+  #matches [aria-selected=true] { background: #40341c; color: #ffd68a; }
+  #matches [role=option]::first-letter { text-transform: uppercase; }
   #types { margin-top: 8px; }
   #types button { width: auto; }
   #types button::first-letter, .what b::first-letter { text-transform: uppercase; }
@@ -267,6 +278,10 @@
 <aside>
   <section>
     <h2>Structure</h2>
+    <div id="searchBox">
+      <input type="search" id="search" placeholder="Search structures" autocomplete="off" spellcheck="false" role="combobox" aria-label="Search structures" aria-autocomplete="list" aria-expanded="false" aria-controls="matches">
+      <div id="matches" role="listbox" aria-label="Structures found" hidden></div>
+    </div>
     <select id="template" aria-label="Structure template"></select>
     <div id="types" class="choice" role="group" aria-label="Block types" hidden></div>
     <div id="modelBox">
@@ -934,6 +949,75 @@ function setTemplate(id, loaded) {
   changed();
 }
 $("template").addEventListener("change", () => loadTemplate().catch(showError));
+
+// The search only picks from the list of templates, which keeps the choice.
+let matchIndex = 0;                        // the match that Enter chooses
+
+const matchRows = () => [...$("matches").querySelectorAll("[role=option]")];
+
+function closeSearch() {
+  $("matches").hidden = true;
+  $("search").setAttribute("aria-expanded", "false");
+  $("search").removeAttribute("aria-activedescendant");
+}
+
+// Finds the templates whose structure and name together contain every typed word.
+function showMatches() {
+  const words = $("search").value.toLowerCase().split(/[\s,_/]+/).filter(Boolean);
+  if (!words.length) { closeSearch(); return; }
+  const rows = [];
+  for (const option of $("template").options) {
+    const group = option.parentNode.label;
+    const name = option.value.startsWith(UNKNOWN) ? option.text : `${group}: ${option.text}`;
+    if (!words.every(word => name.toLowerCase().includes(word))) continue;
+    const row = document.createElement("div");
+    row.id = `match${rows.length}`;
+    row.role = "option";
+    row.textContent = name;
+    row.addEventListener("click", () => chooseMatch(option.value));
+    rows.push(row);
+  }
+  $("matches").replaceChildren(...rows);
+  if (!rows.length) add($("matches"), "p", "No structure found.", "hint").role = "status";
+  $("matches").hidden = false;
+  $("search").setAttribute("aria-expanded", "true");
+  markMatch(0);
+}
+
+function markMatch(index) {
+  const rows = matchRows();
+  $("search").removeAttribute("aria-activedescendant");
+  if (!rows.length) return;
+  matchIndex = (index + rows.length) % rows.length;
+  rows.forEach((row, i) => { row.ariaSelected = String(i === matchIndex); });
+  rows[matchIndex].scrollIntoView({ block: "nearest" });
+  $("search").setAttribute("aria-activedescendant", rows[matchIndex].id);
+}
+
+function chooseMatch(id) {
+  $("search").value = "";
+  closeSearch();
+  if ($("template").value === id) return;  // loading it again would remove the clicks
+  $("template").value = id;
+  loadTemplate().catch(showError);
+}
+
+$("search").addEventListener("input", showMatches);
+$("search").addEventListener("focus", showMatches);
+$("search").addEventListener("blur", closeSearch);
+$("matches").addEventListener("mousedown", e => e.preventDefault());  // keeps the focus in the field
+$("search").addEventListener("keydown", e => {
+  if (e.isComposing || $("matches").hidden) return;
+  if (e.key === "ArrowDown") markMatch(matchIndex + 1);
+  else if (e.key === "ArrowUp") markMatch(matchIndex - 1);
+  else if (e.key === "Enter") matchRows()[matchIndex]?.click();
+  else if (e.key === "Escape") {
+    $("search").value = "";
+    closeSearch();
+    e.stopPropagation();                   // Escape also drops a half-made match of blocks
+  } else return;
+  e.preventDefault();
+});
 
 function showTypes(types) {
   $("types").replaceChildren(...types.map(type => {
