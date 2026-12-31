@@ -18,6 +18,7 @@ SETS = {
     "jungle_temple": "jungle_temples",
     "abandoned_camp": "abandoned_camp",
     "bastion": "nether_complexes",
+    "ancient_city": "ancient_cities",
 }
 
 
@@ -41,7 +42,8 @@ def solve_case(root, case, size=1):
     )
 
 
-CERTAIN = ["portal_9", "portal_7", "swamp_hut", "jungle_temple", "abandoned_camp", "bastion"]
+CERTAIN = ["portal_9", "portal_7", "swamp_hut", "jungle_temple", "abandoned_camp", "bastion",
+           "ancient_city"]  # fmt: skip
 
 
 @pytest.mark.parametrize("name", CERTAIN)

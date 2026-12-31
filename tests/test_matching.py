@@ -256,6 +256,18 @@ def test_igloo_screenshot(cases):
     assert result.matches[0].candidate.orientation.rotation == 0
 
 
+def test_ancient_city_screenshot(cases):
+    # Apart from the others: the clicked candles and fire are the same in all three city
+    # centres, so the chunk is certain and the template is not.
+    case = cases["ancient_city"]
+    result = match_case(case, templates_of("ancient_city"), frame_height=1440)
+    best = result.matches[0].candidate
+    assert not result.doubts
+    assert best.chunk == tuple(case["expect"]["chunk"])
+    assert best.orientation.rotation == case["expect"]["rotation"]
+    assert len(result.templates) == 3
+
+
 @pytest.mark.parametrize("name", NEW_VIEWS)
 def test_game_screenshots_without_the_true_template(cases, name):
     case = cases[name]
