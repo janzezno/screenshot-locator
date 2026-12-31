@@ -3,6 +3,7 @@ import pytest
 
 from locator.nbt import parse_nbt
 from locator.placement import (
+    BASTION_PIECES,
     Orientation,
     Spread,
     load_spread,
@@ -72,6 +73,68 @@ def test_city_anchor_is_where_the_rules_say(root, number):
     assert len(anchors) == 1
     rules = rules_for("ancient_city", (18, 31, 41))
     assert all(tuple(o.apply(anchors[0])) == (0, 0, 0) for o in orientations(rules))
+
+
+def test_bastion_pieces_turn_with_the_first_piece():
+    # Where four bastions in a saved 26.3 world have the lowest corner of these templates,
+    # next to the start chunk's corner: two turned by 180 degrees and two by 90.
+    def corner(name, turn):
+        rules = rules_for("bastion", (1, 1, 1), name)
+        x, y, z = orientations(rules)[turn].apply((0, 0, 0))
+        return int(x), int(y) + rules.height, int(z)
+
+    # The turn is that of the piece itself.
+    assert corner("bastion/treasure/bases/lava_basin", 2) == (-7, 32, -7)
+    assert corner("bastion/treasure/entrances/entrance_0", 3) == (-25, 65, 19)
+    assert corner("bastion/units/center_pieces/center_1", 2) == (-19, 32, -19)
+    assert corner("bastion/units/center_pieces/center_1", 1) == (-19, 32, 19)
+    assert corner("bastion/units/wall_units/edge_0_large", 3) == (-8, 32, -15)
+    assert corner("bastion/units/wall_units/edge_0_large", 2) == (-15, 32, 8)
+
+
+FIRST_PIECES = {
+    "bridge": "bridge/starting_pieces/entrance_base",
+    "hoglin_stable": "hoglin_stable/air_base",
+    "treasure": "treasure/big_air_full",
+    "units": "units/air_base",
+}
+STEPS = {"up": (0, 1, 0), "down": (0, -1, 0), "north": (0, 0, -1), "south": (0, 0, 1),
+         "west": (-1, 0, 0), "east": (1, 0, 0)}  # fmt: skip
+
+
+@pytest.mark.needs_data
+@pytest.mark.parametrize("name", BASTION_PIECES)
+def test_bastion_pieces_join_where_the_rules_say(root, name):
+    def jigsaws(path):
+        nbt = parse_nbt((root / f"data/structure/{path}.nbt").read_bytes())
+        for block in nbt["blocks"]:
+            if "pool" in block.get("nbt", {}):
+                state = nbt["palette"][block["state"]]
+                orientation = (state.get("properties") or state["Properties"])["orientation"]
+                yield np.array(block["pos"]), orientation.split("_"), block["nbt"]
+
+    def turned(vector, turn):
+        x, y, z = vector
+        for _ in range(turn):
+            x, z = -z, x
+        return np.array([x, y, z])
+
+    kind, corner, turn = BASTION_PIECES[name]
+    first, corner = f"bastion/{FIRST_PIECES[kind]}", np.array(corner)
+    if name.endswith("entrance_face"):  # joins the entrance, which joins the first piece
+        first = "bastion/bridge/starting_pieces/entrance"
+        corner = corner - BASTION_PIECES[first][1]
+    joined = 0
+    for from_, (front, top), source in jigsaws(first):
+        for to, (other_front, other_top), target in jigsaws(name):
+            if source["target"] != target["name"] or source["target"] == "minecraft:empty":
+                continue
+            joined += 1
+            assert (turned(STEPS[other_front], turn) == -np.array(STEPS[front])).all()
+            if source["joint"] == "aligned":
+                assert (turned(STEPS[other_top], turn) == STEPS[top]).all()
+            assert (corner + turned(to, turn) == from_ + STEPS[front]).all()
+    assert joined == 1
 
 
 def test_pyramid_fills_the_same_blocks_in_every_direction():

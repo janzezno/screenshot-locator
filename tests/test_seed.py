@@ -21,6 +21,7 @@ from locator.seed import (
     Sighting,
     chunk_fits,
     find_seed,
+    load_bastion_kinds,
     load_grid,
     load_start_pool,
     search_steps,
@@ -44,8 +45,15 @@ SETS = {
     "swamp_hut": ("swamp_huts", 32, 8, ["swamp_hut"]),
     "abandoned_camp": ("abandoned_camp", 37, 8, []),
     "ancient_city": ("ancient_cities", 24, 8, []),
+    "bastion": ("nether_complexes", 27, 4, []),
 }
 CENTRES = [f"city_center_{i}" for i in range(1, 4)]
+BASTIONS = {
+    "units": "units/center_pieces/center_0",
+    "hoglin_stable": "hoglin_stable/starting_pieces/starting_stairs_0",
+    "treasure": "treasure/entrances/entrance_0",  # a quarter turn from the first piece
+    "bridge": "bridge/starting_pieces/entrance",
+}
 TENTS = [f"tent_forest_{i}" for i in range(1, 11)]
 WORLD = 1234567890123  # invented
 
@@ -96,6 +104,17 @@ def data(tmp_path):
     (pool / "city_center.json").write_text(json.dumps({"elements": elements}))
     for name in CENTRES:
         (centres / f"{name}.nbt").touch()
+    pool = tmp_path / "template_pool/bastion"
+    pool.mkdir(parents=True)
+    elements = [
+        {"weight": 1, "element": {"location": f"minecraft:bastion/{kind}/air_base"}}
+        for kind in BASTIONS
+    ]
+    (pool / "starts.json").write_text(json.dumps({"elements": elements}))
+    for name in BASTIONS.values():
+        path = tmp_path / "structure/bastion" / f"{name}.nbt"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
     return tmp_path
 
 
@@ -118,6 +137,9 @@ def plant(data):
         elif structure == "ancient_city":
             centers = tuple(load_start_pool(data / "template_pool/ancient_city/city_center.json"))
             names = CENTRES
+        elif structure == "bastion":
+            centers = tuple(load_bastion_kinds(data / "template_pool/bastion/starts.json"))
+            names = centers
         elif structure == "igloo":
             names = ["top"]
         elif structure in BUILT_IN_CODE:
@@ -188,6 +210,38 @@ def test_page_finds_the_seed_with_cities(plant, data):
     assert reply["certain"], reply
     assert reply["candidates"][0]["structure_seed"] == str(WORLD)
     assert all(reply["candidates"][0]["variants"])
+
+
+def test_page_finds_the_seed_with_bastions(plant, data):
+    # In these two regions the seed gives a bastion, not a fortress.
+    regions = [
+        (i, 0) for i in range(30) if chunk_fits(plant("bastion", (i, 0)), [WORLD])[0]
+    ]
+    bastions = [plant("bastion", region) for region in regions]
+    treasure = next(b for b in bastions if b.template == "treasure")
+    other = next(b for b in bastions if b.template != "treasure")
+    others = ("ruined_portal", "shipwreck", "shipwreck")
+    listed = [as_request(plant(s, (i, 1 - i))) for i, s in enumerate(others)]
+    for bastion in (treasure, other):
+        item = as_request(bastion) | {"template": f"bastion/{BASTIONS[bastion.template]}"}
+        if bastion is treasure:
+            item["rotation"] = (item["rotation"] + 90) % 360
+        listed.append(item)
+    reply = create_app(data).test_client().post("/api/seed", json={"structures": listed}).get_json()
+    assert reply["certain"], reply
+    assert reply["candidates"][0]["structure_seed"] == str(WORLD)
+    assert all(reply["candidates"][0]["variants"])
+
+
+def test_a_fortress_in_place_of_a_bastion_rules_a_seed_out(plant):
+    # The game draws a fortress in two of five cases.
+    fits = []
+    for i in range(300):
+        sighting = plant("bastion", (i, -i))
+        in_place = replace(sighting, structure="igloo")  # the same grid without the draw
+        assert chunk_fits(in_place, [WORLD])[0]
+        fits.append(chunk_fits(sighting, [WORLD])[0])
+    assert 0.5 < np.mean(fits) < 0.7
 
 
 def test_ranges_that_are_a_power_of_two(plant):

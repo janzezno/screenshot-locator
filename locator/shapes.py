@@ -7,13 +7,13 @@ HIDDEN = {"air", "cave_air", "structure_void", "structure_block"}
 
 FULL = ((0, 0, 0), (1, 1, 1))
 _POST = ((0.35, 0, 0.35), (0.65, 1, 0.65))
-_POST_ENDINGS = ("_fence", "_wall", "iron_bars", "lantern", "torch", "_tulip", "_sapling")
+_POST_ENDINGS = ("_fence", "_wall", "iron_bars", "chain", "lantern", "torch", "_tulip", "_sapling")
 _PLANTS = ("dandelion", "short_grass", "tall_grass", "potted_cactus", "potted_dead_bush",
            "potted_red_mushroom", "fern", "large_fern", "bush", "short_dry_grass", "tall_dry_grass",
            "sweet_berry_bush", "firefly_bush", "rose_bush", "dead_bush", "peony", "lilac", "poppy",
            "blue_orchid", "allium", "azure_bluet", "oxeye_daisy", "cornflower", "lily_of_the_valley",
            "closed_eyeblossom", "brown_mushroom", "red_mushroom", "seagrass", "sugar_cane",
-           "cactus_flower")  # fmt: skip
+           "cactus_flower", "nether_wart")  # fmt: skip
 _THIN = 0.19
 # The box of these is only roughly their shape, so its corners are not on the block.
 _ROUGH = {"bell", "cauldron", "chest", "dirt_path", "jigsaw", "lava", "vine", "water",

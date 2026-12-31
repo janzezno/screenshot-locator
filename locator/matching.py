@@ -78,6 +78,11 @@ def block_type(structure, name):
         if name == "deepslate":
             return None  # looks like the natural stone around the city
         return name.removeprefix("cracked_")  # the game cracks some of the bricks and tiles
+    if structure == "bastion":
+        if name in ("lava", "netherrack"):
+            return None  # looks like the Nether around the bastion
+        # The game cracks some of the bricks, and swaps plain and gilded blackstone.
+        return name.removeprefix("cracked_").removeprefix("gilded_")
     if structure == "shipwreck":  # each ship picks its own woods
         return _WOODS.sub("", name)
     return name.removeprefix("mossy_")

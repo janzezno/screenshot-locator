@@ -19,7 +19,7 @@ def templates_of(structure):
         if s == structure
     }
     return {
-        name: (rules_for(structure, t.size), blocks_by_type(structure, t))
+        name: (rules_for(structure, t.size, name), blocks_by_type(structure, t))
         for name, t in opened.items()
     }
 
@@ -161,6 +161,9 @@ def test_types_group_what_the_game_swaps():
     assert block_type("abandoned_camp", "dirt_path") == "dirt_path"
     assert block_type("ancient_city", "cracked_deepslate_tiles") == "deepslate_tiles"
     assert block_type("ancient_city", "deepslate") is None
+    assert block_type("bastion", "cracked_polished_blackstone_bricks") == "polished_blackstone_bricks"
+    assert block_type("bastion", "gilded_blackstone") == "blackstone"
+    assert block_type("bastion", "lava") is None
 
 
 @pytest.mark.needs_data
@@ -200,6 +203,29 @@ def test_made_up_view_of_a_city():
     assert result.matches[0].candidate.chunk == (0, 0)
     assert result.matches[0].candidate.origin_y == -28
     assert result.matches[0].candidate.orientation.rotation == 1
+
+
+@pytest.mark.needs_data
+def test_made_up_view_of_a_bastion():
+    # The wall unit is a quarter turn from the first piece of the bastion.
+    bastions = templates_of("bastion")
+    name = "bastion/units/wall_units/edge_0_large"
+    rules, kinds = bastions[name]
+    placed = orientations(rules)[1]  # chunk (0, 0) is one the game may use
+    clicks = [("polished_blackstone_bricks", i) for i in (0, 40, 90, -1)]
+    clicks += [("basalt", 0), ("basalt", 12), ("basalt", -1), ("polished_blackstone_brick_stairs", 0)]
+    blocks = np.array([kinds[kind][i] for kind, i in clicks])
+    world = placed.apply(blocks) + [0, 32, 0] + 0.5
+    eye = world.mean(axis=0) + [2, 3, -22]
+    camera = Camera(tuple(eye), 0, 8)
+    pixels = camera.project(world, fov_to_focal(90, 1080))
+    assert np.isfinite(pixels).all()
+    spread = load_spread(DATA / "structure_set/nether_complexes.json")
+    result = match(camera, [kind for kind, _ in clicks], pixels, bastions, spread)
+    assert not result.doubts
+    assert result.templates == [name]
+    best = result.matches[0].candidate
+    assert (best.chunk, best.origin_y, best.orientation.rotation) == ((0, 0), 32, 1)
 
 
 NEW_VIEWS = ["giant_portal", "sea_portal", "desert_village", "sideways_ship", "desert_pyramid"]

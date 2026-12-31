@@ -43,7 +43,9 @@ VARIANT_RIGHT = 0.9
 SAMPLES = 1 << 16
 
 # Structures whose first piece is drawn from a template pool.
-STARTS_FROM_POOL = ("village", "abandoned_camp", "ancient_city")
+STARTS_FROM_POOL = ("village", "abandoned_camp", "ancient_city", "bastion")
+# Fortresses share the grid of bastions: of five draws, the first two give a fortress.
+FORTRESS_DRAWS, NETHER_DRAWS = 2, 5
 PORTALS = [f"portal_{i}" for i in range(1, 11)]
 GIANT_PORTALS = [f"giant_portal_{i}" for i in range(1, 4)]
 _SHIPS = [f"{side}_{part}" for side in ("sideways", "rightsideup") for part in ("full", "fronthalf", "backhalf")]
@@ -77,6 +79,12 @@ def load_grid(path):
     return Grid(spacing, spacing - placement["separation"], placement["salt"], one_in)
 
 
+def load_bastion_kinds(path):
+    """The kinds of bastion in the order of the pool, which has each kind once."""
+    elements = json.loads(Path(path).read_text())["elements"]
+    return [e["element"]["location"].split("/")[1] for e in elements for _ in range(e["weight"])]
+
+
 def load_start_pool(path):
     """Names of the pieces a structure can start with, each as often as its weight."""
     elements = json.loads(Path(path).read_text())["elements"]
@@ -90,9 +98,9 @@ class Sighting:
     """A structure found in a screenshot."""
 
     structure: str
-    template: str  # file name without folders and suffix
+    template: str  # file name without folders and suffix, or the kind of a bastion
     chunk: tuple[int, int]
-    rotation: int  # clockwise quarter turns
+    rotation: int  # clockwise quarter turns, of the first piece
     mirror: bool
     grid: Grid
     start_pool: tuple[str, ...] = ()  # only for STARTS_FROM_POOL
@@ -197,6 +205,8 @@ def chunk_fits(sighting, seeds):
         random = Random(seeds ^ _wrap((x >> 4) ^ ((z >> 4) << 4)))
         random.bits(32)
         fits &= random.int(grid.one_in) == 0
+    if sighting.structure == "bastion":
+        fits &= _structure_random(seeds, sighting.chunk).int(NETHER_DRAWS) >= FORTRESS_DRAWS
     return fits
 
 

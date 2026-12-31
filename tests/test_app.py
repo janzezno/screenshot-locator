@@ -49,6 +49,7 @@ def test_page_and_template_list(client):
         "swamp_hut",
         "abandoned_camp",
         "ancient_city",
+        "bastion",
     }
     assert PORTAL in [t["id"] for t in templates]
 
@@ -225,6 +226,9 @@ def test_every_structure_has_block_types(client):
     city = client.get("/api/types/ancient_city").get_json()
     assert "reinforced_deepslate" in city and "deepslate_bricks" in city
     assert "cracked_deepslate_bricks" not in city and "deepslate" not in city
+    bastion = client.get("/api/types/bastion").get_json()
+    assert "polished_blackstone_bricks" in bastion and "blackstone" in bastion
+    assert not {"cracked_polished_blackstone_bricks", "gilded_blackstone", "lava"} & set(bastion)
     assert client.get("/api/types/mineshaft").status_code == 404
 
 

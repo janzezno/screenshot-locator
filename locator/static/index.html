@@ -715,7 +715,8 @@ const FACES = [
 ];
 // The first match wins, so special cases come first.
 const COLOURS = [
-  ["crying_obsidian", 275, 65, 42], ["obsidian", 265, 35, 20], ["gold", 48, 95, 55],
+  ["crying_obsidian", 275, 65, 42], ["obsidian", 265, 35, 20], ["gold", 48, 95, 55], ["blackstone_brick", 270, 8, 26], ["blackstone", 270, 12, 16],
+  ["basalt", 220, 5, 38], ["nether_wart", 355, 65, 32],
   ["netherrack", 0, 50, 32], ["magma", 18, 85, 42], ["lava", 22, 95, 52], ["water", 215, 75, 52],
   ["reinforced", 165, 30, 32], ["deepslate_tile", 225, 10, 20], ["deepslate", 220, 8, 36],
   ["soul_fire", 185, 85, 60], ["soul_sand", 25, 30, 24], ["gray_", 215, 8, 46], ["candle", 40, 60, 78],
@@ -1475,12 +1476,12 @@ function showFound(variants) {
     return item;
   }));
   const more = GOOD_FOUND - found.length;
-  // The other types share one grid size, so they are not independent clues. Ancient cities and
-  // abandoned camps do not, but only newer worlds have them.
+  // The other types share one grid size, so they are not independent clues. Bastions, ancient
+  // cities and abandoned camps do not, but only newer worlds have the last two.
   const missing = ["ruined_portal", "shipwreck", "village"].filter(s => !found.some(f => f.template.startsWith(`${s}/`)));
-  const newer = [["ancient_city", "an ancient city"], ["abandoned_camp", "an abandoned camp (26.3 and newer)"]]
+  const extra = [["ancient_city", "an ancient city"], ["bastion", "a bastion"], ["abandoned_camp", "an abandoned camp (26.3 and newer)"]]
     .filter(([s]) => !found.some(f => f.template.startsWith(`${s}/`))).map(([, text]) => text);
-  const next = missing.length ? ` Most useful next: a ${missing.map(label).join(" or a ")}${newer.length ? `, or ${newer.join(" or ")}` : ""}. The other types tell less together, because they share a grid size.` : "";
+  const next = missing.length ? ` Most useful next: a ${missing.map(label).join(" or a ")}${extra.length ? `, or ${extra.join(" or ")}` : ""}. The other types tell less together, because they share a grid size.` : "";
   $("seedStep").textContent = searching ? searching.step
     : more > 0 ? `Solve screenshots of structures in one world and add each result. ${more} more needed for a safe answer.${next}`
     : `Ready to search. More structures make the answer safer.${next}`;

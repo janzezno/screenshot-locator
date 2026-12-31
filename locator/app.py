@@ -20,7 +20,7 @@ from .crosshair import find_frame
 from .f3 import read_f3
 from .matching import MIN_CLICKS, TooVague, block_type, blocks_by_type, match
 from .nbt import load_template
-from .placement import load_spread, rules_for
+from .placement import BASTION_PIECES, load_spread, rules_for
 from .seed import (
     MAX_STRUCTURES,
     STARTS_FROM_POOL,
@@ -28,6 +28,7 @@ from .seed import (
     Job,
     Sighting,
     find_seed,
+    load_bastion_kinds,
     load_grid,
     load_start_pool,
     suspect_structure,
@@ -59,6 +60,7 @@ STRUCTURES = {
     "swamp_hut": ("swamp_huts", "*.nbt"),
     "abandoned_camp": ("abandoned_camp", "tent/*/*.nbt"),  # from 26.3 on; the tent comes first
     "ancient_city": ("ancient_cities", "city_center/*.nbt"),  # the other pieces join the centre
+    "bastion": ("nether_complexes", "**/*.nbt"),  # only those in BASTION_PIECES
 }
 MAX_RADIUS = 32  # chunks; memory and time grow with the square of this
 MAX_POINTS = 100
@@ -74,11 +76,12 @@ MAX_IMAGE_BYTES = 50_000_000
 def list_templates(data):
     """Template id (path below data/structure, no suffix) to structure name."""
     root = data / "structure"
-    return {
+    names = {
         path.relative_to(root).with_suffix("").as_posix(): structure
         for structure, (_, pattern) in STRUCTURES.items()
         for path in sorted((root / structure).glob(pattern))
     }
+    return {n: s for n, s in names.items() if s != "bastion" or n in BASTION_PIECES}
 
 
 def group_of(name, structure):
@@ -193,8 +196,13 @@ def _read_sightings(body, templates, data):
         if not isinstance(item.get("mirror"), bool):
             raise ValueError("mirror must be true or false")
         structure = templates[name]
+        start, rotation = name.rsplit("/", 1)[-1], int(item["rotation"]) // 90
         start_pool = ()
-        if structure in STARTS_FROM_POOL:
+        if structure == "bastion":
+            start, _, turn = BASTION_PIECES[name]
+            rotation = (rotation - turn) % 4
+            start_pool = tuple(load_bastion_kinds(data / "template_pool/bastion/starts.json"))
+        elif structure in STARTS_FROM_POOL:
             kind = name.split("/")
             path = {
                 "village": f"{kind[1]}/town_centers.json",
@@ -205,9 +213,9 @@ def _read_sightings(body, templates, data):
         sightings.append(
             Sighting(
                 structure,
-                name.rsplit("/", 1)[-1],
+                start,
                 (int(chunk[0]), int(chunk[1])),
-                int(item["rotation"]) // 90,
+                rotation,
                 item["mirror"],
                 load_grid(data / "structure_set" / f"{STRUCTURES[structure][0]}.json"),
                 start_pool,
@@ -290,7 +298,7 @@ def create_app(data=DATA):
         structure = group_structures[group]
         opened = {n: open_template(n) for n, g in groups.items() if g == group}
         return {
-            name: (rules_for(structure, t.size), blocks_by_type(structure, t))
+            name: (rules_for(structure, t.size, name), blocks_by_type(structure, t))
             for name, t in opened.items()
         }
 
@@ -352,7 +360,7 @@ def create_app(data=DATA):
         template = open_template(name)
         return jsonify(
             size=template.size,
-            can_mirror=rules_for(templates[name], template.size).can_mirror,
+            can_mirror=rules_for(templates[name], template.size, name).can_mirror,
             blocks=[
                 {
                     "pos": block.pos,
@@ -426,7 +434,7 @@ def create_app(data=DATA):
     def solve_labelled(name, template, blocks, spots, pixels, matched, view):
         """Candidates and doubts for clicks on known blocks of one template."""
         structure = templates[name]
-        rules = rules_for(structure, template.size)
+        rules = rules_for(structure, template.size, name)
         flip = rules.symmetric and _same_on_other_side(blocks, template)
         solution = solve(
             blocks=blocks,
