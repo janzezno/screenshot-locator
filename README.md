@@ -170,9 +170,9 @@ If no seed is certain, the tool checks whether one structure is wrong, for examp
 - Tested most with screenshots from Java 26.2. See the table below for other versions.
 - By default it searches 16 chunks around the player, and 32 at most.
 - "Certain" is about the chunk. The rotation can be wrong for buildings that look alike from several sides.
-- Abandoned camps need `data/` from 26.3 or newer. If they are missing from the list, install a newer version and run `get_data.py` again. They were compared with six camps in saved worlds, but not yet tested on a real screenshot.
+- Abandoned camps need `data/` from 26.3 or newer. If they are missing from the list, install a newer version and run `get_data.py` again. They were compared with six camps in saved worlds and tested on one real screenshot. The wool is made of stairs, whose middle is hard to hit from close by, so fence posts, flowers and the lantern are better to click.
 - Ancient cities can only be solved from the city centre, not from the ruins and walls around it. If sculk has grown over a block, click it only if you know which block is under it. They were compared with twelve cities in saved worlds, but not yet tested on a real screenshot.
-- Bastions can only be solved from the pieces that are always at the same place. The other walls, ramparts and rooms are not in the list. They were compared with four bastions in a saved 26.3 world, two housing units and two treasure rooms, but not yet tested on a real screenshot. The pieces are:
+- Bastions can only be solved from the pieces that are always at the same place. The other walls, ramparts and rooms are not in the list. They were compared with four bastions in a saved 26.3 world, two housing units and two treasure rooms. Only the entrance of a treasure room has been tested on a real screenshot. The pieces are:
   - Bridge: the entrance and its face (the wall in front of it).
   - Hoglin stables: the starting stairs.
   - Treasure room: the lava basin at the bottom, and the entrance.

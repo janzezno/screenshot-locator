@@ -228,7 +228,8 @@ def test_made_up_view_of_a_bastion():
     assert (best.chunk, best.origin_y, best.orientation.rotation) == ((0, 0), 32, 1)
 
 
-NEW_VIEWS = ["giant_portal", "sea_portal", "desert_village", "sideways_ship", "desert_pyramid"]
+NEW_VIEWS = ["giant_portal", "sea_portal", "desert_village", "sideways_ship", "desert_pyramid",
+             "bastion"]  # fmt: skip
 
 
 @pytest.mark.parametrize("name", NEW_VIEWS)

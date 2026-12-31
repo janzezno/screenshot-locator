@@ -67,6 +67,13 @@ def test_flat_blocks():
     assert block_box(Block((0, 0, 0), "repeater"))[1] == (1, 2 / 16, 1)
 
 
+def test_a_lantern_is_low_in_its_cell():
+    standing = Block((0, 0, 0), "oxidized_copper_lantern", {"hanging": "false"})
+    hanging = Block((0, 0, 0), "soul_lantern", {"hanging": "true"})
+    assert block_middle(standing).tolist() == [0.5, 4.5 / 16, 0.5]
+    assert block_middle(hanging).tolist() == [0.5, 5.5 / 16, 0.5]
+
+
 def test_slab_boxes():
     assert block_box(Block((0, 0, 0), "oak_slab", {"type": "top"}))[0] == (0, 0.5, 0)
     assert block_box(Block((0, 0, 0), "oak_slab", {"type": "double"})) == FULL
@@ -88,6 +95,6 @@ def test_stairs_have_corners_only_on_their_flat_side(half, flat):
     assert len(corners) == 4 and {y for _, y, _ in corners} == {flat}
 
 
-@pytest.mark.parametrize("name", ["chest", "oak_fence", "torch", "oak_door", "red_bed", "candle"])
+@pytest.mark.parametrize("name", ["chest", "oak_fence", "torch", "lantern", "oak_door", "red_bed", "candle"])
 def test_rough_shapes_have_only_a_middle(name):
     assert click_spots(Block((0, 0, 0), name)) == [MIDDLE]

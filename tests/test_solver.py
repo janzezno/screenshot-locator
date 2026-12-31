@@ -16,19 +16,22 @@ SETS = {
     "pillager_outpost": "pillager_outposts",
     "swamp_hut": "swamp_huts",
     "jungle_temple": "jungle_temples",
+    "abandoned_camp": "abandoned_camp",
+    "bastion": "nether_complexes",
 }
 
 
 def solve_case(root, case, size=1):
     """Solve a case as if the screenshot were `size` times as large."""
     template = load_template(root / case["template"])
+    name = case["template"].removeprefix("data/structure/").removesuffix(".nbt")
     blocks = [tuple(p["block"]) for p in case["points"]]
     camera = camera_of(case)
     return solve(
         replace(camera, centre=tuple(size * c for c in camera.centre)),
         blocks,
         [[size * p for p in point["pixel"]] for point in case["points"]],
-        rules_for(case["structure"], template.size),
+        rules_for(case["structure"], template.size, name),
         load_spread(root / f"data/structure_set/{SETS[case['structure']]}.json"),
         # Points on the corner of a cell have no block of their own.
         middles=case["middles"]
@@ -38,7 +41,10 @@ def solve_case(root, case, size=1):
     )
 
 
-@pytest.mark.parametrize("name", ["portal_9", "portal_7", "swamp_hut", "jungle_temple"])
+CERTAIN = ["portal_9", "portal_7", "swamp_hut", "jungle_temple", "abandoned_camp", "bastion"]
+
+
+@pytest.mark.parametrize("name", CERTAIN)
 def test_structures_are_found_with_certainty(root, cases, name):
     case = cases[name]
     solution = solve_case(root, case)

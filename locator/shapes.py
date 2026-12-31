@@ -7,7 +7,7 @@ HIDDEN = {"air", "cave_air", "structure_void", "structure_block"}
 
 FULL = ((0, 0, 0), (1, 1, 1))
 _POST = ((0.35, 0, 0.35), (0.65, 1, 0.65))
-_POST_ENDINGS = ("_fence", "_wall", "iron_bars", "chain", "lantern", "torch", "_tulip", "_sapling")
+_POST_ENDINGS = ("_fence", "_wall", "iron_bars", "chain", "torch", "_tulip", "_sapling")
 _PLANTS = ("dandelion", "short_grass", "tall_grass", "potted_cactus", "potted_dead_bush",
            "potted_red_mushroom", "fern", "large_fern", "bush", "short_dry_grass", "tall_dry_grass",
            "sweet_berry_bush", "firefly_bush", "rose_bush", "dead_bush", "peony", "lilac", "poppy",
@@ -19,7 +19,7 @@ _THIN = 0.19
 _ROUGH = {"bell", "cauldron", "chest", "dirt_path", "jigsaw", "lava", "vine", "water",
           "cobweb", "cocoa", "oxidized_copper_golem_statue", "water_cauldron",
           "candle", "lectern", "piston_head", "sculk_sensor", "soul_fire"}  # fmt: skip
-_ROUGH_ENDINGS = ("_door", "_wall_banner", "_bed")
+_ROUGH_ENDINGS = ("_door", "_wall_banner", "_bed", "lantern")
 MIDDLE = (0.5, 0.5, 0.5)
 # A door or open trapdoor sits on the side opposite to where it faces.
 _PANELS = {
@@ -71,6 +71,9 @@ def block_box(block):
         return (0, 0, 0), (1, 9 / 16, 1)
     if name == "snow":
         return (0, 0, 0), (1, int(properties.get("layers", 1)) / 8, 1)
+    if name.endswith("lantern"):  # without the handle or chain above it
+        low = 1 / 16 if properties.get("hanging") == "true" else 0
+        return (5 / 16, low, 5 / 16), (11 / 16, low + 9 / 16, 11 / 16)
     if name.endswith(_POST_ENDINGS) or name in _PLANTS:
         return _POST
     return FULL
