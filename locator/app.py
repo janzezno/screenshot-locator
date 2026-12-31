@@ -15,7 +15,7 @@ from flask import Flask, abort, jsonify, request
 from PIL import Image
 
 from .calibration import FOV_LIMITS, calibrate_from_outline
-from .camera import FOV_EFFECTS, Camera, focal_to_fov
+from .camera import FOV_EFFECTS, MAX_FAST_FOV, Camera, focal_to_fov
 from .crosshair import find_frame
 from .f3 import read_f3
 from .matching import MIN_CLICKS, TooVague, block_type, blocks_by_type, match
@@ -130,7 +130,12 @@ def _read_fov_range(body):
     (fov,) = _numbers(body, "fov", 1)
     if not FOV_LIMITS[0] <= fov <= FOV_LIMITS[1]:
         raise ValueError(f"FOV must be {FOV_LIMITS[0]} to {FOV_LIMITS[1]}")
-    return fov * factor - FOV_MARGIN, fov * factor + FOV_MARGIN
+    lowest = highest = fov * factor
+    if "flying" in effects or "sprinting" in effects:
+        # The version is unknown, so search from the capped FOV up to the one without a cap.
+        water = FOV_EFFECTS["underwater"] if "underwater" in effects else 1
+        lowest = min(highest, MAX_FAST_FOV * water)
+    return lowest - FOV_MARGIN, highest + FOV_MARGIN
 
 
 def _json_object():

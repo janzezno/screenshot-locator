@@ -7,6 +7,8 @@ import numpy as np
 EYE_HEIGHT = 1.62  # above the F3 Y value, standing or in a boat
 # What the game multiplies the FOV setting by, with "FOV effects" at 100%.
 FOV_EFFECTS = {"underwater": 60 / 70, "flying": 1.1, "sprinting": 1.15}
+# Since 26.4 flying and sprinting can't raise the FOV above this. Water still lowers it afterwards.
+MAX_FAST_FOV = 135
 NEAR = 0.05  # points closer than this along the view axis count as behind
 
 

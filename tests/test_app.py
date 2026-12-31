@@ -386,6 +386,23 @@ def test_fov_effects_count_without_a_fov(effects, limits):
     assert _read_fov_range({"fov_effects": effects}) == pytest.approx(limits)
 
 
+@pytest.mark.parametrize(
+    "fov, effects, limits",
+    [
+        (110, ["sprinting"], (124.5, 128.5)),
+        (100, ["sprinting", "flying"], (124.5, 128.5)),
+        # 26.4 stops at 135, older versions go on to 139.15.
+        (110, ["sprinting", "flying"], (133, 141.15)),
+        (110, ["sprinting", "flying", "underwater"], (135 * 6 / 7 - 2, 139.15 * 6 / 7 + 2)),
+        # A measured FOV can be above the highest setting. Nothing raised it, so no cap.
+        (130, [], (128, 132)),
+    ],
+)
+def test_fast_fov_is_searched_with_and_without_the_cap(fov, effects, limits):
+    body = {"fov": [fov], "fov_effects": effects}
+    assert _read_fov_range(body) == pytest.approx(limits)
+
+
 @pytest.mark.parametrize("effects", ["flying", ["swimming"], [["flying"]]])
 def test_unknown_fov_effects_are_refused(client, portal_request, effects):
     reply = client.post("/api/solve", json=portal_request | {"fov_effects": effects})

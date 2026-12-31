@@ -187,7 +187,7 @@ The version of your screenshot can differ from the one that filled `data/`. This
 
 | Version | Real screenshots | Structure files and placement rules | Game code |
 |---|---|---|---|
-| 26.4.1 | F3 text only, in one screenshot | same as 26.2, plus abandoned camps | not checked |
+| 26.4.1 | F3 text only, in one screenshot | same as 26.2, plus abandoned camps | same as 26.2, except that flying and sprinting can't raise the field of view above 135 |
 | 26.3 | yes | same as 26.2, plus abandoned camps | same as 26.2 |
 | 26.2 | yes | yes | yes |
 | 26.1.2 | not yet | same as 26.2 | same as 26.2 |
